@@ -1,0 +1,966 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const QuizCore = require('../extension/quiz-core.js');
+const QuizVerifier = require('../extension/verifier.js');
+const QuizAI = require('../extension/ai.js');
+
+globalThis.QuizCore = QuizCore;
+globalThis.QuizVerifier = QuizVerifier;
+
+test('100% attempt mathematically proves all 10 answers true, then 90% isolates the 1 wrong answer', () => {
+  const baseItems = Array.from({ length: 10 }, (_, i) => ({
+    key: `real#q${i + 1}`,
+    value: { choices: [`Opt A${i + 1}`] },
+    sig: QuizVerifier.canonicalAnswer({ type: 'multiplechoice' }, { choices: [`Opt A${i + 1}`] })
+  }));
+
+  const att1 = { id: 'a1', total: 10, scorePct: 100, items: baseItems };
+  // Attempt 2 keeps 9 proven questions + 1 new question q11 and scores 90% (9/10)
+  const att2 = {
+    id: 'a2',
+    total: 10,
+    scorePct: 90,
+    items: [
+      ...baseItems.slice(0, 9),
+      {
+        key: 'real#q11',
+        value: { choices: ['Wrong Choice'] },
+        sig: QuizVerifier.canonicalAnswer({ type: 'multiplechoice' }, { choices: ['Wrong Choice'] })
+      }
+    ]
+  };
+
+  const res = QuizVerifier.solveAttempts([att1, att2]);
+  assert.equal(res.stats.provenTrueCount, 10);
+  assert.ok(res.provenTrue['real#q1']);
+  assert.ok(res.provenTrue['real#q10']);
+  assert.equal(res.provenFalse['real#q11']?.length, 1);
+  assert.deepEqual(res.provenFalse['real#q11'][0].value, { choices: ['Wrong Choice'] });
+});
+
+test('pairwise subset-difference proves both true and false without any 100% attempt', () => {
+  const shared = Array.from({ length: 9 }, (_, i) => ({
+    key: `real#s${i + 1}`,
+    value: { choices: [`Ans ${i + 1}`] },
+    sig: `mc:ans ${i + 1}`
+  }));
+
+  // Attempt 1: 9 shared + qX=A -> 80% (8/10)
+  // Attempt 2: 9 shared + qX=B -> 90% (9/10)
+  // Difference: x(qX, B) - x(qX, A) = 1 => B is 100% TRUE, A is 100% FALSE!
+  const att1 = { id: 'p1', total: 10, scorePct: 80, items: [...shared, { key: 'real#qX', value: { choices: ['A'] }, sig: 'mc:a' }] };
+  const att2 = { id: 'p2', total: 10, scorePct: 90, items: [...shared, { key: 'real#qX', value: { choices: ['B'] }, sig: 'mc:b' }] };
+
+  const res = QuizVerifier.solveAttempts([att1, att2]);
+  assert.equal(res.provenTrue['real#qX']?.sig, 'mc:b');
+  assert.equal(res.provenFalse['real#qX']?.[0]?.sig, 'mc:a');
+});
+
+test('single-choice N-1 elimination proves the final remaining option true', () => {
+  const q = {
+    questionId: 'mc4',
+    type: 'multiplechoice',
+    selectionMode: 'single',
+    question: 'Choose one',
+    options: ['Alpha', 'Beta', 'Gamma']
+  };
+  const key = QuizCore.keyOf(q);
+  const attempts = [
+    { id: 'e1', total: 1, correct: 0, scorePct: 0, items: [{ key, value: { choices: ['Alpha'] }, sig: QuizVerifier.canonicalAnswer(q, { choices: ['Alpha'] }) }] },
+    { id: 'e2', total: 1, correct: 0, scorePct: 0, items: [{ key, value: { choices: ['Beta'] }, sig: QuizVerifier.canonicalAnswer(q, { choices: ['Beta'] }) }] }
+  ];
+  const res = QuizVerifier.solveAttempts(attempts, { questionsByKey: { [key]: q } });
+  assert.deepEqual(res.provenTrue[key]?.value, { choices: ['Gamma'] });
+});
+
+test('canonicalAnswer for match questions stays invariant when column B numbers shuffle', () => {
+  const q1 = { type: 'match', matchData: { colA: [{ key: 'a', text: 'Audio' }, { key: 'b', text: 'Text' }], colB: [{ key: '1', text: '.mp3' }, { key: '2', text: '.txt' }] } };
+  const q2 = { type: 'match', matchData: { colA: [{ key: 'a', text: 'Audio' }, { key: 'b', text: 'Text' }], colB: [{ key: '1', text: '.txt' }, { key: '2', text: '.mp3' }] } };
+  const sig1 = QuizVerifier.canonicalAnswer(q1, { pairs: [{ a: 'a', b: '1' }, { a: 'b', b: '2' }] });
+  const sig2 = QuizVerifier.canonicalAnswer(q2, { pairs: [{ a: 'a', b: '2' }, { a: 'b', b: '1' }] });
+  assert.equal(sig1, sig2);
+});
+
+test('extractScoreFromDocument ignores pass threshold 80% and reads actual percentage or fraction', () => {
+  const docPct = { body: { textContent: 'Tổng quan - Tỷ lệ đạt: 80% - Kết quả bài làm của bạn: 90%' } };
+  assert.deepEqual(QuizVerifier.extractScoreFromDocument(docPct, 10), { correct: 9, total: 10, scorePct: 90, source: 'percent' });
+
+  const docFrac = { body: { textContent: 'Tỷ lệ đạt: 80%. Bạn trả lời đúng 7/10 câu.' } };
+  assert.deepEqual(QuizVerifier.extractScoreFromDocument(docFrac, 10), { correct: 7, total: 10, scorePct: 70, source: 'fraction' });
+});
+
+test('verifyMath checks Nyquist, SQNR, uncompressed audio size, and Shannon-Hartley accurately', () => {
+  const qNyq = { type: 'multiplechoice', question: 'Tần số tín hiệu cao nhất là 20 kHz. Theo định lý Nyquist, tần số lấy mẫu tối thiểu là bao nhiêu?', options: ['20 kHz', '40 kHz', '80 kHz'] };
+  const mNyq = QuizVerifier.verifyMath(qNyq, { choices: ['20 kHz'] });
+  assert.equal(mNyq.suggestedChoice, '40 kHz');
+  assert.equal(mNyq.matchesDraft, false);
+
+  const qSnr = { type: 'multiplechoice', question: 'Tính tỷ số tín hiệu trên nhiễu lượng tử hóa SNR với 8 bit?', options: ['49.92 dB', '98.08 dB', '24.08 dB'] };
+  const mSnr = QuizVerifier.verifyMath(qSnr, { choices: ['49.92 dB'] });
+  assert.equal(mSnr.suggestedChoice, '49.92 dB');
+  assert.equal(mSnr.matchesDraft, true);
+
+  const qAudio = { type: 'multiplechoice', question: 'Tính dung lượng file âm thanh stereo 44.1 kHz, 16 bit trong 10 giây (không nén)?', options: ['1.76 MB', '0.88 MB', '3.52 MB'] };
+  const mAudio = QuizVerifier.verifyMath(qAudio, { choices: ['1.76 MB'] });
+  assert.equal(mAudio.suggestedChoice, '1.76 MB');
+  assert.equal(mAudio.matchesDraft, true);
+});
+
+test('QuizAI excludes eliminated single-choice options and cross-checks with alternate provider in verify()', async () => {
+  const q = { type: 'multiplechoice', selectionMode: 'single', question: 'Định dạng không nén?', options: ['MP3', 'WAV', 'AAC'] };
+  const schema = QuizAI.schemaFor(q, [{ value: { choices: ['MP3'] } }]);
+  assert.deepEqual(schema.properties.choices.items.enum, ['WAV', 'AAC']);
+
+  let calledUrl = '';
+  const fakeFetch = async (url) => {
+    calledUrl = url;
+    return {
+      ok: true,
+      json: async () => ({
+        content: [{ type: 'text', text: JSON.stringify({ verdict: 'disagree', confidence: 95, citation: '02. Dữ liệu - Trang 13', reason: 'WAV không nén còn MP3 nén có mất mát.', suggested: { choices: ['WAV'] } }) }]
+      })
+    };
+  };
+
+  // Draft was by gemini, both keys exist -> verify() MUST cross-check using Claude!
+  const v = await QuizAI.verify(
+    { provider: 'gemini', geminiKey: 'AIzaTest', apiKey: 'sk-ant-test', model: 'claude-sonnet-5-5' },
+    q,
+    { by: 'gemini', value: { choices: ['MP3'] } },
+    { fetch: fakeFetch, eliminated: [{ value: { choices: ['MP3'] } }] }
+  );
+  assert.ok(calledUrl.includes('api.anthropic.com'), 'cross-check should use alternate provider');
+  assert.equal(v.crossModel, true);
+  assert.equal(v.verdict, 'disagree');
+  assert.deepEqual(v.suggested, { choices: ['WAV'] });
+});
+
+test('line coding matches course Manchester convention, HDB3 000V/B00V rule, and SVG rendering', () => {
+  // Course Manchester convention (03. Tín hiệu p43): 1 = +V -> -V, 0 = -V -> +V
+  const man = QuizVerifier.encodeLineCode('10', 'manchester', { manchesterMode: 'thomas' });
+  assert.deepEqual(man.map(c => [c.first, c.second]), [[1, -1], [-1, 1]]);
+  // IEEE 802.3 convention is opposite
+  const ieee = QuizVerifier.encodeLineCode('10', 'manchester', { manchesterMode: 'ieee' });
+  assert.deepEqual(ieee.map(c => [c.first, c.second]), [[-1, 1], [1, -1]]);
+
+  // HDB3 slide p45 example: 1011 0000 101 -> 3 ones before 0000 (odd) => 000V with V = +1 (same as previous +1)
+  const hdb3 = QuizVerifier.encodeLineCode('10110000101', 'hdb3');
+  assert.deepEqual(hdb3.map(c => c.first), [1, 0, -1, 1, 0, 0, 0, 1, -1, 0, 1]);
+  assert.equal(hdb3[7].tag, 'V');
+
+  // HDB3 even pulses before 0000: 11 0000 -> 2 ones (even) => B00V where B=+1, V=+1
+  const hdb3Even = QuizVerifier.encodeLineCode('110000', 'hdb3');
+  assert.deepEqual(hdb3Even.map(c => c.first), [1, -1, 1, 0, 0, 1]);
+  assert.equal(hdb3Even[2].tag, 'B');
+  assert.equal(hdb3Even[5].tag, 'V');
+
+  const svg = QuizVerifier.renderLineCodeSVG('10110000101', 'hdb3');
+  assert.ok(svg.startsWith('<svg') && svg.includes('0(V)'));
+  assert.ok(svg.includes('var(--qm-wave-ink, #0F172A)'));
+  assert.ok(svg.includes('var(--qm-wave-vermilion, #E11D48)'));
+  assert.ok(svg.includes('var(--qm-wave-grid, #E2E8F0)'));
+  assert.ok(svg.includes('var(--qm-wave-axis, #94A3B8)'));
+  assert.ok(svg.includes('var(--qm-wave-label, #475569)'));
+  const svgB = QuizVerifier.renderLineCodeSVG('110000', 'hdb3');
+  assert.ok(svgB.includes('var(--qm-wave-matcha, #059669)'));
+
+  assert.equal(QuizVerifier.binaryToPolynomial('1101001'), 'x^6 + x^5 + x^3 + 1');
+
+  const det = QuizVerifier.detectLineCodeQuestion({ question: 'Biểu diễn dòng bit PCM 10110000101 theo mã Manchester và HDB3?' });
+  assert.equal(det?.bits, '10110000101');
+  assert.deepEqual(det?.schemes, ['manchester', 'hdb3']);
+});
+
+test('verifyMath solves slide packet delay (full-duplex) and PCM sample count formulas', () => {
+  const qDelay = {
+    type: 'multiplechoice',
+    question: 'Trạm A có 11 gói tin truyền cho B, Trạm B có 8 gói tin truyền cho A. Mỗi gói 300 Byte, v_phát = 33600 b/s, T_xl = 2 ms, S_AB = 1000 m, trao đổi theo phương thức Song công toàn phần. Tổng thời gian truyền?',
+    options: ['587 ms', '807.7 ms', '1395 ms']
+  };
+  const mDelay = QuizVerifier.verifyMath(qDelay, { choices: ['807.7 ms'] });
+  assert.ok(mDelay && Math.abs(mDelay.computed - 807.719) < 0.2);
+  assert.equal(mDelay.suggestedChoice, '807.7 ms');
+  assert.equal(mDelay.matchesDraft, true);
+
+  const qPcm = {
+    type: 'multiplechoice',
+    question: 'Để biến đổi PCM của tín hiệu f(t) trong khoảng thời gian [1,3] với giá trị lấy mẫu là 0.5 thì có bao nhiêu giá trị mẫu?',
+    options: ['4', '5', '6']
+  };
+  const mPcm = QuizVerifier.verifyMath(qPcm, { choices: ['5'] });
+  assert.equal(mPcm.computed, 5);
+  assert.equal(mPcm.suggestedChoice, '5');
+  assert.equal(mPcm.matchesDraft, true);
+});
+
+/* =========================================================================
+   UPGRADE #12: Exact SAT/ILP Constraint Solver & Probe Recommender
+   ========================================================================= */
+test('SAT/ILP solver proves variables from 3-way overlapping 10-question % attempts that pairwise diff misses', () => {
+  const mkItem = (idx, ans = 'A') => ({
+    key: `real#q${idx}`,
+    value: { choices: [ans] },
+    sig: `mc:${ans.toLowerCase()}`
+  });
+  // S1 = q1..q5, S2 = q6..q10, S3 = q11..q15
+  // S1 + S2 = 8 (80%), S2 + S3 = 8 (80%), S1 + S3 = 6 (60%)
+  // => S1 + S2 + S3 = 11 => S2 = 5 => ALL 5 questions in S2 are uniquely PROVEN TRUE!
+  const s1 = [1, 2, 3, 4, 5].map(i => mkItem(i));
+  const s2 = [6, 7, 8, 9, 10].map(i => mkItem(i));
+  const s3 = [11, 12, 13, 14, 15].map(i => mkItem(i));
+
+  const attempts = [
+    { id: 'ov1', total: 10, scorePct: 80, items: [...s1, ...s2] },
+    { id: 'ov2', total: 10, scorePct: 80, items: [...s2, ...s3] },
+    { id: 'ov3', total: 10, scorePct: 60, items: [...s1, ...s3] }
+  ];
+
+  // Confirm pairwise-only cannot prove anything on this 3-way system
+  const noSat = QuizVerifier.solveAttempts(attempts, { enableSat: false });
+  assert.equal(noSat.stats.provenTrueCount, 0);
+  assert.equal(noSat.stats.provenFalseCount, 0);
+
+  // Exact SAT/ILP proves all 5 variables in S2 and makes zero unsound guesses on S1/S3
+  const withSat = QuizVerifier.solveAttempts(attempts);
+  assert.equal(withSat.stats.provenTrueCount, 5);
+  assert.equal(withSat.stats.satProvenCount, 5);
+  for (let i = 6; i <= 10; i++) {
+    assert.ok(withSat.provenTrue[`real#q${i}`], `q${i} should be proven true`);
+  }
+  assert.equal(withSat.provenTrue['real#q1'], undefined);
+  assert.equal(withSat.provenTrue['real#q11'], undefined);
+});
+
+test('SAT/ILP solver proves variables FALSE via 3-way system and proves TRUE via AMO mutual exclusion', () => {
+  // System 1: a + b + c = 1, a + d + e = 1, b + c + d + e = 2 => 2a = 0 => a = FALSE
+  const mk = (k, opt) => ({ key: k, value: { choices: [opt] }, sig: `mc:${opt.toLowerCase()}` });
+  const attFalse = [
+    { id: 'f1', total: 3, correct: 1, items: [mk('qA', 'X'), mk('qB', 'X'), mk('qC', 'X')] },
+    { id: 'f2', total: 3, correct: 1, items: [mk('qA', 'X'), mk('qD', 'X'), mk('qE', 'X')] },
+    { id: 'f3', total: 4, correct: 2, items: [mk('qB', 'X'), mk('qC', 'X'), mk('qD', 'X'), mk('qE', 'X')] }
+  ];
+  const noSatF = QuizVerifier.solveAttempts(attFalse, { enableSat: false });
+  assert.equal(noSatF.stats.provenFalseCount, 0);
+  const satF = QuizVerifier.solveAttempts(attFalse);
+  assert.equal(satF.provenFalse['qA']?.[0]?.sig, 'mc:x');
+
+  // System 2 (AMO): (q1=A) + (q2=C) + (q3=E) = 2 AND (q1=B) + (q2=D) + (q3=E) = 2
+  // Since x(q1,A)+x(q1,B) <= 1 and x(q2,C)+x(q2,D) <= 1 => 2*x(q3,E) >= 2 => q3=E is TRUE!
+  const attAmo = [
+    { id: 'm1', total: 3, correct: 2, items: [mk('q1', 'A'), mk('q2', 'C'), mk('q3', 'E')] },
+    { id: 'm2', total: 3, correct: 2, items: [mk('q1', 'B'), mk('q2', 'D'), mk('q3', 'E')] }
+  ];
+  const noSatAmo = QuizVerifier.solveAttempts(attAmo, { enableSat: false });
+  assert.equal(noSatAmo.stats.provenTrueCount, 0);
+  const satAmo = QuizVerifier.solveAttempts(attAmo);
+  assert.equal(satAmo.provenTrue['q3']?.sig, 'mc:e');
+});
+
+test('SAT/ILP solver enforces component cap, node budget, and flags UNSAT conflicts safely', () => {
+  const mk = (k, opt = 'A') => ({ key: k, value: { choices: [opt] }, sig: `mc:${opt.toLowerCase()}` });
+  // Oversized 24-variable connected component (> default cap 18): must skip safely without hanging
+  const bigAttempts = [];
+  for (let start = 1; start <= 15; start += 2) {
+    const items = [];
+    for (let i = start; i < start + 10; i++) items.push(mk(`big#q${i}`));
+    bigAttempts.push({ id: `b${start}`, total: 10, correct: 5, items });
+  }
+  const t0 = Date.now();
+  const bigRes = QuizVerifier.solveAttempts(bigAttempts);
+  assert.ok(Date.now() - t0 < 500, 'Oversized component should complete rapidly');
+  assert.ok(bigRes.stats.satSkippedLarge >= 1);
+
+  // Tight node budget on a 15-var component must never hang or produce unsound proofs
+  const s1 = [1, 2, 3, 4, 5].map(i => mk(`bud#q${i}`));
+  const s2 = [6, 7, 8, 9, 10].map(i => mk(`bud#q${i}`));
+  const s3 = [11, 12, 13, 14, 15].map(i => mk(`bud#q${i}`));
+  const budRes = QuizVerifier.solveAttempts([
+    { id: 'nb1', total: 10, scorePct: 80, items: [...s1, ...s2] },
+    { id: 'nb2', total: 10, scorePct: 80, items: [...s2, ...s3] },
+    { id: 'nb3', total: 10, scorePct: 60, items: [...s1, ...s3] }
+  ], { maxNodes: 2 });
+  assert.equal(budRes.provenTrue['bud#q1'], undefined);
+  assert.equal(budRes.provenFalse['bud#q6'], undefined);
+
+  // UNSAT conflicting system: a+b=1, b+c=1, a+c=1 (sum 2(a+b+c)=3 impossible!)
+  const unsatAttempts = [
+    { id: 'u1', total: 2, correct: 1, items: [mk('uA'), mk('uB')] },
+    { id: 'u2', total: 2, correct: 1, items: [mk('uB'), mk('uC')] },
+    { id: 'u3', total: 2, correct: 1, items: [mk('uA'), mk('uC')] }
+  ];
+  const unsatRes = QuizVerifier.solveAttempts(unsatAttempts);
+  assert.equal(unsatRes.stats.provenTrueCount, 0);
+  assert.equal(unsatRes.inconsistentAttempts.length, 3);
+});
+
+test('recommendProbe ranks high-information-gain questions and estimates >=80% safePassProb accurately', () => {
+  const mkQ = (id, opts = ['A', 'B', 'C', 'D']) => ({
+    questionId: id,
+    type: 'multiplechoice',
+    selectionMode: 'single',
+    question: `Question ${id}`,
+    options: opts
+  });
+  const questionsByKey = {};
+  for (let i = 1; i <= 10; i++) questionsByKey[`id:q${i}`] = mkQ(`q${i}`);
+
+  const mkItem = (i, opt = 'A') => ({ key: `id:q${i}`, value: { choices: [opt] }, sig: `mc:${opt.toLowerCase()}` });
+  // q1..q8 are server-proven; q9 & q10 are uncertain.
+  // q9 appears in 2 tight unresolved equations with q11/q12, while q10 has none.
+  const serverProven = {};
+  for (let i = 1; i <= 8; i++) serverProven[`id:q${i}`] = { sig: 'mc:a', value: { choices: ['A'] } };
+  const attempts = [
+    { id: 'r1', total: 2, correct: 1, items: [mkItem(9, 'A'), mkItem(11, 'A')] },
+    { id: 'r2', total: 2, correct: 1, items: [mkItem(9, 'A'), mkItem(12, 'A')] }
+  ];
+  const ded = QuizVerifier.solveAttempts(attempts, { questionsByKey, serverProven });
+  const drafts = {
+    'id:q9': { value: { choices: ['A'] } },
+    'id:q10': { value: { choices: ['A'] }, verify: { verdict: 'agree', confidence: 90 } }
+  };
+
+  // Evaluate pass prob specifically on the 10-question set q1..q10 where 8 are proven (100% safe!)
+  const probeSafe = QuizVerifier.recommendProbe(attempts, questionsByKey, drafts, ded, {
+    activeKeys: Array.from({ length: 10 }, (_, i) => `id:q${i + 1}`)
+  });
+  assert.equal(probeSafe.safePassProb, 1);
+  assert.ok(probeSafe.uncertainCount >= 2);
+  assert.equal(probeSafe.recommended[0].key, 'id:q9');
+  assert.ok(probeSafe.recommended[0].score > probeSafe.recommended.find(r => r.key === 'id:q10').score);
+  assert.ok(probeSafe.recommended[0].reason.length > 0);
+  assert.ok(!/[\u2013\u2014]/.test(probeSafe.recommended[0].reason));
+
+  // Low-confidence pool with no proven questions -> safePassProb must be very low
+  const lowProbe = QuizVerifier.recommendProbe([], questionsByKey, {}, null);
+  assert.equal(lowProbe.uncertainCount, 10);
+  assert.ok(lowProbe.safePassProb < 0.05);
+});
+
+/* =========================================================================
+   UPGRADE #13: Multimedia Formula Engine v2
+   ========================================================================= */
+test('computeCRC computes mod-2 division, polynomial generator parsing, and error detection', () => {
+  const res = QuizVerifier.computeCRC('11010011101100', '1011');
+  assert.equal(res.dataBits, '11010011101100');
+  assert.equal(res.generatorBits, '1011');
+  assert.equal(res.degree, 3);
+  assert.equal(res.remainder, '100');
+  assert.equal(res.transmitted, '11010011101100100');
+  assert.equal(res.valid, false);
+  assert.ok(res.steps.length > 0);
+
+  // Polynomial generator syntax & Unicode superscripts
+  const polyRes = QuizVerifier.computeCRC('11010011101100', 'x³ + x + 1');
+  assert.equal(polyRes.generatorBits, '1011');
+  assert.equal(polyRes.remainder, '100');
+
+  // Transmitted codeword verifies cleanly with zero syndrome
+  const verified = QuizVerifier.computeCRC(res.transmitted, '1011');
+  assert.equal(verified.valid, true);
+  assert.equal(verified.remainder, '000');
+
+  // Single-bit flip breaks validity
+  const corrupted = '0' + res.transmitted.slice(1);
+  const bad = QuizVerifier.computeCRC(corrupted, '1011');
+  assert.equal(bad.valid, false);
+  assert.notEqual(bad.remainder, '000');
+});
+
+test('buildHuffman reproduces HNUE slide 53-55 example across Array, Map, and Object inputs', () => {
+  const arrInput = [
+    { symbol: 'A', freq: 17 },
+    { symbol: 'B', freq: 12 },
+    { symbol: 'C', freq: 12 },
+    { symbol: 'D', freq: 27 },
+    { symbol: 'E', freq: 32 }
+  ];
+  const h = QuizVerifier.buildHuffman(arrInput);
+  assert.deepEqual(h.codes, { A: '00', B: '010', C: '011', D: '10', E: '11' });
+  assert.ok(Math.abs(h.avgLength - 2.24) < 1e-6);
+  assert.ok(Math.abs(h.entropy - 2.204777) < 0.001);
+  assert.ok(Math.abs(h.efficiency - (h.entropy / h.avgLength)) < 1e-6);
+  assert.equal(h.fixedBits, 3);
+  assert.ok(Math.abs(h.compressionRatio - (3 / 2.24)) < 1e-6);
+  assert.ok(h.tree && h.tree.left && h.tree.right);
+
+  // Prefix-free invariant
+  const codeVals = Object.values(h.codes);
+  for (let i = 0; i < codeVals.length; i++) {
+    for (let j = 0; j < codeVals.length; j++) {
+      if (i !== j) assert.ok(!codeVals[i].startsWith(codeVals[j]), 'Codes must be prefix-free');
+    }
+  }
+
+  // Map and Object inputs match
+  const hMap = QuizVerifier.buildHuffman(new Map([['A', 17], ['B', 12], ['C', 12], ['D', 27], ['E', 32]]));
+  const hObj = QuizVerifier.buildHuffman({ A: 17, B: 12, C: 12, D: 27, E: 32 });
+  assert.deepEqual(hMap.codes, h.codes);
+  assert.deepEqual(hObj.codes, h.codes);
+
+  // Single-symbol edge case
+  const hOne = QuizVerifier.buildHuffman([{ symbol: 'Z', freq: 5 }]);
+  assert.deepEqual(hOne.codes, { Z: '0' });
+  assert.equal(hOne.fixedBits, 1);
+});
+
+test('calcChannelCapacity computes Nyquist, Shannon-Hartley, dB/linear conversions, and effective limit', () => {
+  const nyq = QuizVerifier.calcChannelCapacity({ bandwidthHz: 3000, levelsM: 4 });
+  assert.equal(nyq.nyquistBps, 12000);
+  assert.equal(nyq.shannonBps, null);
+  assert.equal(nyq.effectiveBps, 12000);
+
+  const shanDb = QuizVerifier.calcChannelCapacity({ bandwidthHz: 3000, snrDb: 30 });
+  assert.equal(shanDb.snrLinear, 1000);
+  assert.ok(Math.abs(shanDb.shannonBps - 29901.678) < 0.05);
+  assert.equal(shanDb.effectiveBps, shanDb.shannonBps);
+
+  const shanLin = QuizVerifier.calcChannelCapacity({ bandwidthHz: 4000, snrLinear: 15 });
+  assert.equal(shanLin.shannonBps, 16000);
+  assert.ok(Math.abs(shanLin.snrDb - 10 * Math.log10(15)) < 1e-6);
+
+  const both = QuizVerifier.calcChannelCapacity({ bandwidthHz: 3000, levelsM: 4, snrDb: 30 });
+  assert.equal(both.effectiveBps, 12000);
+
+  const bothTightShannon = QuizVerifier.calcChannelCapacity({ bandwidthHz: 3000, levelsM: 64, snrDb: 30 });
+  assert.ok(Math.abs(bothTightShannon.effectiveBps - 29901.678) < 0.05);
+});
+
+test('calcMediaSize computes uncompressed image, audio, and video bitrate and file size accurately', () => {
+  const img = QuizVerifier.calcMediaSize({ kind: 'image', width: 1024, height: 768, bpp: 24 });
+  assert.equal(img.totalBits, 1024 * 768 * 24);
+  assert.equal(img.totalBytes, 2359296);
+  assert.equal(img.totalKB, 2304);
+  assert.equal(img.totalMB, 2.25);
+
+  const aud = QuizVerifier.calcMediaSize({ kind: 'audio', sampleRate: 44100, bitDepth: 16, channels: 2, durationSec: 10 });
+  assert.equal(aud.bitrateBps, 1411200);
+  assert.equal(aud.totalBits, 14112000);
+  assert.equal(aud.totalBytes, 1764000);
+
+  const vid = QuizVerifier.calcMediaSize({ kind: 'video', width: 1920, height: 1080, bpp: 24, fps: 30, durationSec: 60 });
+  assert.equal(vid.bitrateBps, 1920 * 1080 * 24 * 30);
+  assert.equal(vid.totalBytes, (1920 * 1080 * 24 * 30 * 60) / 8);
+});
+
+test('decodeLineCode reverses all 8 line coding schemes cleanly (cells, flat half-bit, flat per-bit, strings, warnings)', () => {
+  const testVectors = ['10110000101', '110000', '00000000', '100000000', '01001101'];
+  for (const schemeMeta of QuizVerifier.LINE_SCHEMES) {
+    const scheme = schemeMeta.id;
+    for (const bits of testVectors) {
+      const encoded = QuizVerifier.encodeLineCode(bits, scheme);
+      const decoded = QuizVerifier.decodeLineCode(encoded, scheme);
+      assert.equal(decoded.bits, bits, `Round-trip failed for ${scheme} on ${bits}`);
+      assert.equal(decoded.warnings.length, 0, `Unexpected warning for ${scheme} on ${bits}: ${decoded.warnings.join(', ')}`);
+      assert.equal(decoded.scheme, scheme);
+    }
+  }
+
+  // Manchester HNUE Thomas (1 = +V->-V, 0 = -V->+V) vs IEEE 802.3 via flat half-bit array
+  assert.equal(QuizVerifier.decodeLineCode([1, -1, -1, 1, 1, -1], 'manchester').bits, '101');
+  assert.equal(QuizVerifier.decodeLineCode([1, -1, -1, 1, 1, -1], 'manchester', { manchesterMode: 'ieee' }).bits, '010');
+
+  // HDB3 flat per-bit array (000V slide p45 and B00V)
+  assert.equal(QuizVerifier.decodeLineCode([1, 0, -1, 1, 0, 0, 0, 1, -1, 0, 1], 'hdb3').bits, '10110000101');
+  assert.equal(QuizVerifier.decodeLineCode([1, -1, 1, 0, 0, 1], 'hdb3').bits, '110000');
+
+  // String token levels for Bipolar
+  assert.equal(QuizVerifier.decodeLineCode('+V 0 -V +V', 'bipolar').bits, '1011');
+
+  // Invalid waveform triggers warnings
+  const badAmi = QuizVerifier.decodeLineCode([1, 1], 'bipolar');
+  assert.ok(badAmi.warnings.length > 0);
+  const badMan = QuizVerifier.decodeLineCode([1, 1, -1, -1], 'manchester');
+  assert.ok(badMan.warnings.length >= 2);
+  const badRz = QuizVerifier.decodeLineCode([1, 1], 'rz');
+  assert.ok(badRz.warnings.length > 0);
+});
+
+test('verifyMath v2 auto-detects CRC, binary-to-poly, Nyquist/Shannon capacity, video/audio bitrate, image size, Hamming, and async', () => {
+  // CRC remainder with polynomial generator
+  const qCrcRem = {
+    type: 'multiplechoice',
+    question: 'Cho chuỗi bit dữ liệu 11010011101100 và đa thức sinh G(x) = x^3 + x + 1. Phần dư CRC là bao nhiêu?',
+    options: ['100', '101', '011', '001']
+  };
+  const mCrcRem = QuizVerifier.verifyMath(qCrcRem, { choices: ['100'] });
+  assert.equal(mCrcRem?.computed, '100');
+  assert.equal(mCrcRem?.suggestedChoice, '100');
+  assert.equal(mCrcRem?.matchesDraft, true);
+
+  // CRC transmitted codeword
+  const qCrcTx = {
+    type: 'multiplechoice',
+    question: 'Dữ liệu 11010011101100, đa thức sinh G = 1011. Khung truyền CRC sau khi thêm phần dư là?',
+    options: ['11010011101100100', '11010011101100101', '11010011101100010']
+  };
+  const mCrcTx = QuizVerifier.verifyMath(qCrcTx, { choices: ['11010011101100101'] });
+  assert.equal(mCrcTx?.suggestedChoice, '11010011101100100');
+  assert.equal(mCrcTx?.matchesDraft, false);
+
+  // Binary to polynomial (slide p25)
+  const qPoly = {
+    type: 'multiplechoice',
+    question: 'Từ mã nhị phân 1101001 có thể biểu diễn bằng đa thức nào?',
+    options: ['x⁶ + x⁵ + x³ + 1', 'x^6 + x^4 + x^3 + 1', 'x^5 + x^3 + 1']
+  };
+  const mPoly = QuizVerifier.verifyMath(qPoly, { choices: ['x⁶ + x⁵ + x³ + 1'] });
+  assert.equal(mPoly?.suggestedChoice, 'x⁶ + x⁵ + x³ + 1');
+  assert.equal(mPoly?.matchesDraft, true);
+
+  // Nyquist noiseless channel capacity C = 2*B*log2(M)
+  const qNyqCap = {
+    type: 'multiplechoice',
+    question: 'Một kênh không nhiễu có băng thông 3 kHz sử dụng 4 mức tín hiệu. Theo Nyquist, tốc độ truyền tối đa là bao nhiêu?',
+    options: ['6 kbps', '12 kbps', '24 kbps']
+  };
+  const mNyqCap = QuizVerifier.verifyMath(qNyqCap, { choices: ['12 kbps'] });
+  assert.equal(mNyqCap?.computed, 12000);
+  assert.equal(mNyqCap?.suggestedChoice, '12 kbps');
+  assert.equal(mNyqCap?.matchesDraft, true);
+
+  // Shannon-Hartley channel capacity
+  const qShan = {
+    type: 'multiplechoice',
+    question: 'Kênh truyền có băng thông 4 kHz và SNR = 30 dB. Theo định lý Shannon, dung lượng kênh tối đa là?',
+    options: ['19.93 kbps', '39.87 kbps', '79.74 kbps']
+  };
+  const mShan = QuizVerifier.verifyMath(qShan, { choices: ['39.87 kbps'] });
+  assert.equal(mShan?.suggestedChoice, '39.87 kbps');
+  assert.equal(mShan?.matchesDraft, true);
+
+  // Uncompressed audio bitrate
+  const qAudBr = {
+    type: 'multiplechoice',
+    question: 'Tính tốc độ bit (bitrate) của âm thanh stereo chuẩn CD 44.1 kHz, 16 bit?',
+    options: ['705.6 kbps', '1411.2 kbps', '2822.4 kbps']
+  };
+  const mAudBr = QuizVerifier.verifyMath(qAudBr, { choices: ['1411.2 kbps'] });
+  assert.equal(mAudBr?.suggestedChoice, '1411.2 kbps');
+  assert.equal(mAudBr?.matchesDraft, true);
+
+  // Uncompressed video bitrate and size
+  const qVidBr = {
+    type: 'multiplechoice',
+    question: 'Tính tốc độ bit của video không nén độ phân giải 1920x1080, 24 bit màu, 30 fps?',
+    options: ['746.5 Mbps', '1.49 Gbps', '2.98 Gbps']
+  };
+  const mVidBr = QuizVerifier.verifyMath(qVidBr, { choices: ['1.49 Gbps'] });
+  assert.equal(mVidBr?.suggestedChoice, '1.49 Gbps');
+  assert.equal(mVidBr?.matchesDraft, true);
+
+  const qVidSz = {
+    type: 'multiplechoice',
+    question: 'Tính dung lượng video không nén độ phân giải 640x480, 24 bit màu, 25 khung hình/giây trong 10 giây?',
+    options: ['115.2 MB', '230.4 MB', '460.8 MB']
+  };
+  const mVidSz = QuizVerifier.verifyMath(qVidSz, { choices: ['230.4 MB'] });
+  assert.equal(mVidSz?.suggestedChoice, '230.4 MB');
+  assert.equal(mVidSz?.matchesDraft, true);
+
+  // Uncompressed grayscale image
+  const qImgGray = {
+    type: 'multiplechoice',
+    question: 'Tính dung lượng ảnh tĩnh đa mức xám không nén độ phân giải 1024x768?',
+    options: ['768 KB', '2.25 MB', '384 KB']
+  };
+  const mImgGray = QuizVerifier.verifyMath(qImgGray, { choices: ['768 KB'] });
+  assert.equal(mImgGray?.suggestedChoice, '768 KB');
+  assert.equal(mImgGray?.matchesDraft, true);
+
+  // Hamming parity bits
+  const qHam = {
+    type: 'multiplechoice',
+    question: 'Với mã Hamming cho 8 bit dữ liệu, cần tối thiểu bao nhiêu bit kiểm tra?',
+    options: ['3', '4', '5']
+  };
+  const mHam = QuizVerifier.verifyMath(qHam, { choices: ['4'] });
+  assert.equal(mHam?.computed, 4);
+  assert.equal(mHam?.suggestedChoice, '4');
+
+  // Async framing efficiency
+  const qAsync = {
+    type: 'multiplechoice',
+    question: 'Truyền không đồng bộ gồm 1 bit start, 8 bit dữ liệu, 1 bit stop. Hiệu suất truyền là bao nhiêu?',
+    options: ['70%', '80%', '90%']
+  };
+  const mAsync = QuizVerifier.verifyMath(qAsync, { choices: ['80%'] });
+  assert.equal(mAsync?.computed, 80);
+  assert.equal(mAsync?.suggestedChoice, '80%');
+});
+
+/* =========================================================================
+   UPGRADE #14: Question Family Clustering
+   ========================================================================= */
+test('clusterQuestionFamilies groups parameterized stem variants, preserves tech tokens, and flags anomalies', () => {
+  const questions = [
+    // Family 1: PCM sample count variants (1 variant has WRONG draft -> math anomaly!)
+    {
+      questionId: 'pcm1',
+      type: 'multiplechoice',
+      learningBit: '03. Tín hiệu',
+      question: 'Để biến đổi PCM của tín hiệu f(t) trong khoảng thời gian [1,3] với giá trị lấy mẫu là 0.5 thì có bao nhiêu giá trị mẫu?',
+      options: ['4', '5', '6']
+    },
+    {
+      questionId: 'pcm2',
+      type: 'multiplechoice',
+      learningBit: '03. Tín hiệu',
+      question: 'Để biến đổi PCM của tín hiệu f(t) trong khoảng thời gian [-3,3] với giá trị lấy mẫu là 0.5 thì có bao nhiêu giá trị mẫu?',
+      options: ['12', '13', '14']
+    },
+    // Family 2: Nyquist sampling variants (3 variants: 2 answer kHz, 1 answers wrong text -> format & math anomaly!)
+    {
+      questionId: 'nyq1',
+      type: 'multiplechoice',
+      learningBit: '03. Tín hiệu',
+      question: 'Tần số tín hiệu cao nhất là 20 kHz. Theo định lý Nyquist, tần số lấy mẫu tối thiểu là bao nhiêu?',
+      options: ['20 kHz', '40 kHz', '80 kHz']
+    },
+    {
+      questionId: 'nyq2',
+      type: 'multiplechoice',
+      learningBit: '03. Tín hiệu',
+      question: 'Tần số tín hiệu cao nhất là 10 kHz. Theo định lý Nyquist, tần số lấy mẫu tối thiểu là bao nhiêu?',
+      options: ['10 kHz', '20 kHz', '40 kHz']
+    },
+    {
+      questionId: 'nyq3',
+      type: 'multiplechoice',
+      learningBit: '03. Tín hiệu',
+      question: 'Tần số tín hiệu cao nhất là 4 kHz. Theo định lý Nyquist, tần số lấy mẫu tối thiểu là bao nhiêu?',
+      options: ['8 kHz', 'Không xác định được', '4 kHz']
+    },
+    // Family 3: Exact duplicate stem with conflicting answers
+    {
+      questionId: 'dup1',
+      type: 'multiplechoice',
+      learningBit: '02. Dữ liệu',
+      question: 'Chuẩn nén âm thanh MP3 thuộc loại nén nào?',
+      options: ['Có mất mát', 'Không mất mát']
+    },
+    {
+      questionId: 'dup2',
+      type: 'multiplechoice',
+      learningBit: '02. Dữ liệu',
+      question: 'Chuẩn nén âm thanh MP3 thuộc loại nén nào?',
+      options: ['Có mất mát', 'Không mất mát']
+    },
+    // Distinct tech token MP4 must NOT merge with MP3!
+    {
+      questionId: 'mp4_1',
+      type: 'multiplechoice',
+      learningBit: '02. Dữ liệu',
+      question: 'Chuẩn nén âm thanh MP4 thuộc loại nén nào?',
+      options: ['Có mất mát', 'Không mất mát']
+    },
+    // Family 4: Bitstring line-code variants
+    {
+      questionId: 'lc1',
+      type: 'multiplechoice',
+      learningBit: '05. Mã đường',
+      question: 'Biểu diễn dòng bit PCM 10110000101 theo mã HDB3?',
+      options: ['A', 'B']
+    },
+    {
+      questionId: 'lc2',
+      type: 'multiplechoice',
+      learningBit: '05. Mã đường',
+      question: 'Biểu diễn dòng bit PCM 00111010010111 theo mã HDB3?',
+      options: ['C', 'D']
+    }
+  ];
+
+  const drafts = {
+    'id:pcm1': { value: { choices: ['5'] } },
+    'id:pcm2': { value: { choices: ['12'] } }, // Wrong! Should be 13
+    'id:nyq1': { value: { choices: ['40 kHz'] } },
+    'id:nyq2': { value: { choices: ['20 kHz'] } },
+    'id:nyq3': { value: { choices: ['Không xác định được'] } }, // Both format outlier and math mismatch!
+    'id:dup1': { value: { choices: ['Có mất mát'] } },
+    'id:dup2': { value: { choices: ['Không mất mát'] } }, // Conflicting duplicate!
+    'id:mp4_1': { value: { choices: ['Có mất mát'] } }
+  };
+
+  const res = QuizVerifier.clusterQuestionFamilies(questions, drafts);
+  assert.equal(res.families.length, 4, 'Only multi-variant families (count >= 2) are returned by default');
+  assert.equal(res.keyToFamily['id:pcm1'], res.keyToFamily['id:pcm2']);
+  assert.equal(res.keyToFamily['id:nyq1'], res.keyToFamily['id:nyq2']);
+  assert.equal(res.keyToFamily['id:nyq1'], res.keyToFamily['id:nyq3']);
+  assert.equal(res.keyToFamily['id:dup1'], res.keyToFamily['id:dup2']);
+  assert.equal(res.keyToFamily['id:mp4_1'], undefined, 'Standalone MP4 question must not merge with MP3');
+  const withSingletons = QuizVerifier.clusterQuestionFamilies(questions, drafts, { minSize: 1 });
+  assert.equal(withSingletons.families.length, 5);
+  assert.notEqual(withSingletons.keyToFamily['id:dup1'], withSingletons.keyToFamily['id:mp4_1'], 'MP3 and MP4 must stay in separate families');
+
+  const pcmFam = res.families.find(f => f.id === res.keyToFamily['id:pcm1']);
+  assert.equal(pcmFam.count, 2);
+  assert.equal(pcmFam.topic, '03. Tín hiệu');
+  assert.ok(pcmFam.template.includes('{INTERVAL}') && pcmFam.template.includes('{NUM}'));
+  assert.equal(pcmFam.anomalies.length, 1);
+  assert.equal(pcmFam.anomalies[0].key, 'id:pcm2');
+
+  const nyqFam = res.families.find(f => f.id === res.keyToFamily['id:nyq1']);
+  assert.equal(nyqFam.count, 3);
+  assert.equal(nyqFam.anomalies.length, 1);
+  assert.equal(nyqFam.anomalies[0].key, 'id:nyq3');
+
+  const dupFam = res.families.find(f => f.id === res.keyToFamily['id:dup1']);
+  assert.equal(dupFam.count, 2);
+  assert.equal(dupFam.anomalies.length, 2);
+
+  assert.equal(res.keyToFamily['id:lc1'], res.keyToFamily['id:lc2']);
+  const lcFam = res.families.find(f => f.id === res.keyToFamily['id:lc1']);
+  assert.ok(lcFam.template.includes('{BITS}') && lcFam.template.includes('HDB3'));
+});
+
+/* =========================================================================
+   V3.0.0 DOMAIN GUARDS: Traps, Unit Magnitude, Fill Risk, Integrity, Near-Dups
+   ========================================================================= */
+test('detectTrapPhrases finds negation, extremum, and duplex traps with exact source offsets and avoids "vi sai"', () => {
+  const s1 = 'Phát biểu nào sau đây KHÔNG phải là ưu điểm của truyền bán song công, NGOẠI TRỪ trường hợp tần số thấp nhất?';
+  const r1 = QuizVerifier.detectTrapPhrases(s1);
+  assert.equal(r1.hasTrap, true);
+  assert.equal(r1.matches.length, 4);
+  for (const m of r1.matches) {
+    assert.equal(s1.slice(m.index, m.index + m.length), m.phrase);
+  }
+  assert.deepEqual(r1.matches.map(m => m.phrase), ['KHÔNG phải', 'bán song công', 'NGOẠI TRỪ', 'thấp nhất']);
+  assert.deepEqual(r1.matches.map(m => m.kind), ['negation', 'duplex', 'negation', 'extremum']);
+
+  // Must NOT false-trigger "sai" on "Manchester vi sai"
+  const sSafe = 'Biểu diễn chuỗi bit theo mã Manchester vi sai chuẩn.';
+  assert.equal(QuizVerifier.detectTrapPhrases(sSafe).hasTrap, false);
+
+  // Must detect standalone "sai", "không đúng", "bé nhất", "lớn nhất", "cao nhất", "đơn công", "song công"
+  const s2 = 'Nhận định nào là sai hoặc không đúng về liên lạc đơn công, song công và giá trị bé nhất, lớn nhất, cao nhất?';
+  const r2 = QuizVerifier.detectTrapPhrases(s2);
+  assert.equal(r2.hasTrap, true);
+  const phrases = r2.matches.map(m => m.phrase.toLowerCase());
+  for (const expected of ['sai', 'không đúng', 'đơn công', 'song công', 'bé nhất', 'lớn nhất', 'cao nhất']) {
+    assert.ok(phrases.includes(expected), `Expected trap phrase "${expected}" to be detected`);
+  }
+});
+
+test('checkUnitMagnitude catches bit vs Byte (x8), ms vs s (x1000), KB vs kB (1024/1000), and bps vs kbps', () => {
+  // bit vs Byte (x8): 1024x768 24-bit RGB = 2.25 MB; choosing 18 MB is 8x off!
+  const qImg = {
+    type: 'multiplechoice',
+    question: 'Tính dung lượng ảnh tĩnh không nén có độ phân giải 1024x768, 24 bit màu?',
+    options: ['2.25 MB', '18 MB', '1.125 MB']
+  };
+  const uImgBad = QuizVerifier.checkUnitMagnitude(qImg, { choices: ['18 MB'] });
+  assert.equal(uImgBad.ok, false);
+  assert.ok(uImgBad.warnings.some(w => w.kind === 'bit_vs_byte' && Math.abs(w.ratio - 8) < 0.2));
+  assert.equal(QuizVerifier.checkUnitMagnitude(qImg, { choices: ['2.25 MB'] }).ok, true);
+
+  // ms vs s (x1000): prompt asks ms, draft answers in seconds or 1000x off
+  const qDelay = {
+    type: 'multiplechoice',
+    question: 'Trạm A có 11 gói tin truyền cho B, Trạm B có 8 gói tin truyền cho A. Mỗi gói 300 Byte, v_phát = 33600 b/s, T_xl = 2 ms, S_AB = 1000 m, trao đổi theo phương thức Song công toàn phần. Tổng thời gian truyền (ms)?',
+    options: ['807.7 ms', '0.808 ms', '807719 ms']
+  };
+  const uDelayBad = QuizVerifier.checkUnitMagnitude(qDelay, { choices: ['0.808 ms'] });
+  assert.equal(uDelayBad.ok, false);
+  assert.ok(uDelayBad.warnings.some(w => w.kind === 'ms_vs_s'));
+
+  // bps vs kbps (x1000)
+  const qCap = {
+    type: 'multiplechoice',
+    question: 'Một kênh không nhiễu có băng thông 3 kHz sử dụng 4 mức tín hiệu. Theo Nyquist, tốc độ truyền tối đa là bao nhiêu?',
+    options: ['12 kbps', '12 bps', '12 Mbps']
+  };
+  const uCapBad = QuizVerifier.checkUnitMagnitude(qCap, { choices: ['12 bps'] });
+  assert.equal(uCapBad.ok, false);
+  assert.ok(uCapBad.warnings.some(w => w.kind === 'bps_vs_kbps'));
+
+  // KB vs kB (1024 vs 1000) prompt/unit mismatch
+  const qKb = {
+    type: 'fill',
+    question: 'Đổi 2048 Byte sang đơn vị KiB (1024 Byte)?'
+  };
+  const uKbBad = QuizVerifier.checkUnitMagnitude(qKb, { blanks: ['2 kB'] });
+  assert.equal(uKbBad.ok, false);
+  assert.ok(uKbBad.warnings.some(w => w.kind === 'kb_vs_kb_decimal'));
+});
+
+test('checkFillFormattingRisk flags comma decimals, trailing units, stray spaces, and multi-word fills', () => {
+  const qNum = { type: 'fill', question: 'Tính tần số lấy mẫu Nyquist tối thiểu cho tín hiệu 0,5 kHz?' };
+  const rComma = QuizVerifier.checkFillFormattingRisk(qNum, { blanks: [' 1,0 kHz '] });
+  assert.equal(rComma.risky, true);
+  assert.ok(rComma.hints.length >= 3, 'Should warn on spaces, decimal comma, and trailing unit');
+
+  const rDotMismatch = QuizVerifier.checkFillFormattingRisk(qNum, { blanks: ['1.0'] });
+  assert.equal(rDotMismatch.risky, true);
+
+  const qText = { type: 'fill', question: 'Nêu tên phương thức truyền dữ liệu hai chiều đồng thời?' };
+  const rMulti = QuizVerifier.checkFillFormattingRisk(qText, { blanks: ['truyền song công toàn phần'] });
+  assert.equal(rMulti.risky, true);
+
+  const rClean = QuizVerifier.checkFillFormattingRisk({ type: 'fill', question: 'Có bao nhiêu mẫu?' }, { blanks: ['5'] });
+  assert.equal(rClean.risky, false);
+  assert.equal(rClean.hints.length, 0);
+});
+
+test('checkStructuralIntegrity validates match, sequences, fill, and multiplechoice drafts', () => {
+  // Match: duplicate Col B target
+  const qMatch = {
+    type: 'match',
+    matchData: {
+      colA: [{ key: 'a', text: 'Audio' }, { key: 'b', text: 'Image' }],
+      colB: [{ key: '1', text: '.wav' }, { key: '2', text: '.png' }]
+    }
+  };
+  const mDup = QuizVerifier.checkStructuralIntegrity(qMatch, { pairs: [{ a: 'a', b: '1' }, { a: 'b', b: '1' }] });
+  assert.equal(mDup.ok, false);
+  assert.ok(mDup.issues.some(s => s.includes('cột B')));
+  assert.equal(QuizVerifier.checkStructuralIntegrity(qMatch, { pairs: [{ a: 'a', b: '1' }, { a: 'b', b: '2' }] }).ok, true);
+
+  // Sequences: missing & duplicate steps
+  const qSeq = { type: 'sequences', sequenceItems: ['Lấy mẫu', 'Lượng tử hóa', 'Mã hóa'] };
+  const sBad = QuizVerifier.checkStructuralIntegrity(qSeq, { order: ['Lấy mẫu', 'Lấy mẫu'] });
+  assert.equal(sBad.ok, false);
+  assert.ok(sBad.issues.some(s => s.includes('lặp')));
+  assert.ok(sBad.issues.some(s => s.includes('Thiếu')));
+  assert.equal(QuizVerifier.checkStructuralIntegrity(qSeq, { order: ['Lấy mẫu', 'Lượng tử hóa', 'Mã hóa'] }).ok, true);
+
+  // Fill: empty blank
+  const qFill = { type: 'fill', blankCount: 2 };
+  const fBad = QuizVerifier.checkStructuralIntegrity(qFill, { blanks: ['100', '   '] });
+  assert.equal(fBad.ok, false);
+  assert.equal(QuizVerifier.checkStructuralIntegrity(qFill, { blanks: ['100', '101'] }).ok, true);
+
+  // Multiple choice: invalid option membership & single-choice multi-select
+  const qMc = { type: 'multiplechoice', selectionMode: 'single', options: ['WAV', 'MP3', 'AAC'] };
+  const mcBad = QuizVerifier.checkStructuralIntegrity(qMc, { choices: ['FLAC'] });
+  assert.equal(mcBad.ok, false);
+  assert.equal(QuizVerifier.checkStructuralIntegrity(qMc, { choices: ['WAV', 'MP3'] }).ok, false);
+  assert.equal(QuizVerifier.checkStructuralIntegrity(qMc, { choices: ['WAV'] }).ok, true);
+});
+
+test('findNearDuplicates catches near-identical stems while excluding identical keys and parameterized numeric siblings', () => {
+  const qs = [
+    // Near-duplicate pair (slight wording difference, similarity >= 0.85)
+    { questionId: 'nd1', type: 'multiplechoice', question: 'Phát biểu nào sau đây là đúng nhất về đặc điểm của mã đường Manchester?' },
+    { questionId: 'nd2', type: 'multiplechoice', question: 'Phát biểu nào sau đây đúng nhất về đặc điểm của mã đường Manchester?' },
+    // Duplicate identical key should be skipped cleanly
+    { questionId: 'nd1', type: 'multiplechoice', question: 'Phát biểu nào sau đây là đúng nhất về đặc điểm của mã đường Manchester?' },
+    // Parameterized numeric family siblings (MUST BE EXCLUDED!)
+    { questionId: 'fam1', type: 'multiplechoice', question: 'Tính dung lượng ảnh tĩnh không nén có độ phân giải 1024x768, 24 bit màu?' },
+    { questionId: 'fam2', type: 'multiplechoice', question: 'Tính dung lượng ảnh tĩnh không nén có độ phân giải 1920x1080, 16 bit màu?' },
+    // Unrelated question
+    { questionId: 'un1', type: 'multiplechoice', question: 'Thuật toán nén Huffman sử dụng cấu trúc dữ liệu nào?' }
+  ];
+
+  const res = QuizVerifier.findNearDuplicates(qs, { threshold: 0.85 });
+  assert.equal(res.pairs.length, 1);
+  assert.equal(res.pairs[0].keyA, 'id:nd1');
+  assert.equal(res.pairs[0].keyB, 'id:nd2');
+  assert.ok(res.pairs[0].similarity >= 0.85);
+  assert.deepEqual(res.duplicateKeys.sort(), ['id:nd1', 'id:nd2']);
+});
+
+test('solveAttempts flags same-wave and cross-wave contradictions instead of falsely proving true', () => {
+  const mkFill = (k, val) => ({ key: k, value: { blanks: [val] }, sig: `fill:${val}` });
+  // Base 8 questions proven true by 100% attempt (q1..q8) + 2 wrong answers proven false by 0% attempt (w1, w2)
+  const baseTrue = Array.from({ length: 8 }, (_, i) => mkFill(`id:t${i + 1}`, 'ok'));
+  const baseFalse = [mkFill('id:f1', 'bad'), mkFill('id:f2', 'bad')];
+  const target = mkFill('id:1680', '130');
+
+  // Attempt A (80%): 7 known true + 2 known false + target(#1680=130) => implies target = TRUE
+  // Attempt B (80%): 8 known true + 1 known false + target(#1680=130) => implies target = FALSE
+  const attempts = [
+    { id: 'base100', total: 8, correct: 8, scorePct: 100, items: baseTrue },
+    { id: 'base0', total: 2, correct: 0, scorePct: 0, items: baseFalse },
+    { id: 'attA', total: 10, correct: 8, scorePct: 80, items: [...baseTrue.slice(0, 7), ...baseFalse, target] },
+    { id: 'attB', total: 10, correct: 8, scorePct: 80, items: [...baseTrue, baseFalse[0], target] }
+  ];
+
+  // Must produce the exact same conflict regardless of attempt ordering
+  for (const list of [attempts, [...attempts].reverse()]) {
+    const res = QuizVerifier.solveAttempts(list);
+    assert.equal(res.provenTrue['id:1680'], undefined, 'Contradicted #1680 must NEVER be in provenTrue');
+    assert.ok(res.conflicted['id:1680']?.length >= 1, 'Contradicted #1680 must be recorded in conflicted');
+    assert.equal(res.conflicted['id:1680'][0].sig, 'fill:130');
+  }
+});
+
+test('reconcileDraftsWithDeduction immediately unlocks proven_wrong, conflicted, and stale math-locked drafts', () => {
+  const q1680 = { questionId: '1680', type: 'fill', blankCount: 1, question: 'So bit toi da di bo?' };
+  const qUser = { questionId: '2001', type: 'multiplechoice', selectionMode: 'single', options: ['A', 'B'] };
+  const qUpgrade = { questionId: '2002', type: 'multiplechoice', selectionMode: 'single', options: ['X', 'Y'] };
+  const qByKey = { 'id:1680': q1680, 'id:2001': qUser, 'id:2002': qUpgrade };
+
+  // 1) Self-heal exact broken screenshot state: locked=true + provenBy='math' + verify.verdict='proven_wrong'
+  const brokenAnswers = {
+    'id:1680': {
+      value: { blanks: ['130'] },
+      by: 'user',
+      locked: true,
+      provenBy: 'math',
+      proofReason: 'Chứng minh từ lượt 80% (8/10, còn đúng 1 câu chưa biết)',
+      lockedAt: '2026-12-08T12:20:00Z',
+      rev: 4,
+      verify: {
+        verdict: 'proven_wrong',
+        confidence: 100,
+        citation: 'Suy luận điểm %',
+        reason: 'Loại trừ chính xác từ lượt 80% (8/10, đã đủ số câu đúng từ các câu khác)',
+        at: '2026-12-08T12:18:00Z'
+      }
+    },
+    // 2) Math-locked draft now provenFalse by deduction (previously skipped due to provenBy === 'math')
+    'id:2001': {
+      value: { choices: ['A'] },
+      by: 'user',
+      locked: true,
+      provenBy: 'math',
+      proofReason: 'Old proof',
+      rev: 2
+    },
+    // 3) Old wrong draft 'X' gets upgraded cleanly when 'Y' is provenTrue
+    'id:2002': {
+      value: { choices: ['X'] },
+      by: 'gemini',
+      locked: false,
+      rev: 3,
+      verify: { verdict: 'proven_wrong', confidence: 100, citation: 'Suy luận điểm %', reason: 'X sai' }
+    }
+  };
+
+  const deduction = {
+    provenTrue: {
+      // Even if a stale provenTrue tries to re-lock 130, anti-relock guard must keep it unlocked!
+      'id:1680': { sig: 'fill:130', value: { blanks: ['130'] }, reason: 'Stale 80%' },
+      'id:2002': { sig: 'mc:y', value: { choices: ['Y'] }, reason: 'Chứng minh từ lượt đạt 100% (10/10)' }
+    },
+    provenFalse: {
+      'id:2001': [{ sig: 'mc:a', value: { choices: ['A'] }, reason: 'Loại trừ chính xác từ lượt 80%' }],
+      'id:2002': [{ sig: 'mc:x', value: { choices: ['X'] }, reason: 'X sai' }]
+    },
+    conflicted: {}
+  };
+
+  const rec = QuizVerifier.reconcileDraftsWithDeduction(brokenAnswers, deduction, { questionsByKey: qByKey });
+  assert.equal(rec.newlyUnlocked, 2, 'Both #1680 and #2001 must be unlocked immediately');
+  assert.equal(rec.newlyLocked, 1, '#2002 upgraded to clean proven Y');
+
+  const d1680 = rec.answers['id:1680'];
+  assert.equal(d1680.locked, false, '#1680 must be unlocked immediately');
+  assert.equal(d1680.provenBy, undefined, '#1680 must clear provenBy=math');
+  assert.equal(d1680.proofReason, undefined, '#1680 must clear proofReason');
+  assert.equal(d1680.lockedAt, undefined, '#1680 must clear lockedAt');
+  assert.equal(d1680.verify?.verdict, 'proven_wrong');
+  assert.equal(d1680.rev, 5);
+
+  const d2001 = rec.answers['id:2001'];
+  assert.equal(d2001.locked, false, '#2001 previously math-locked must be unlocked immediately when provenFalse');
+  assert.equal(d2001.provenBy, undefined);
+  assert.equal(d2001.verify?.verdict, 'proven_wrong');
+  assert.equal(d2001.rev, 3);
+
+  const d2002 = rec.answers['id:2002'];
+  assert.equal(d2002.locked, true);
+  assert.deepEqual(d2002.value, { choices: ['Y'] });
+  assert.equal(d2002.provenBy, 'math');
+  assert.equal(d2002.verify, undefined, 'Old proven_wrong verify for X must be stripped when locking Y');
+});

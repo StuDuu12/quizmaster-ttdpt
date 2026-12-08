@@ -1,0 +1,6 @@
+{
+  "url": "https://YOUR_PROJECT.supabase.co",
+  "anonKey": "sb_publishable_YOUR_KEY",
+  "defaultGroup": "your-group-code",
+  "defaultRole": "editor"
+}

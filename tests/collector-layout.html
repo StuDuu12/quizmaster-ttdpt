@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Collector layout regression</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="../extension/content.css">
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; }
+    nav { position: fixed; top: 0; left: 0; right: 0; height: 68px; background: #4bb1bc; color: white; z-index: 1030; display: flex; align-items: center; padding: 0 24px; }
+    main { margin-top: 150px; min-height: 1000px; overflow-x: auto; }
+    .practice-question-results { max-width: 1100px; margin: 24px auto; padding: 16px; background: #f4f7f8; }
+  </style>
+</head>
+<body>
+  <nav>Khóa học · Menu cố định của trang test</nav>
+  <main>
+    <section class="practice-question-results">
+      <h2>Kết quả từng câu</h2>
+      <table><thead><tr><th>Câu hỏi</th><th>Đáp án đúng</th></tr></thead><tbody><tr><td>Câu hỏi mẫu<br><small>fill</small></td><td>Đáp án mẫu</td></tr></tbody></table>
+    </section>
+  </main>
+  <script src="../extension/quiz-core.js"></script>
+  <script src="../extension/scan-policy.js"></script><script src="../extension/collector.js"></script>
+  <script>
+    (async () => {
+      let bank = {};
+      sessionStorage.setItem('qm_last_practice_url', location.origin + '/view/luyentap.php?id_khoa_hoc=8&id_learning_bit_khoa_hoc=31');
+      const collector = QuizCollector.create({ getBank: () => bank, saveBank: async value => { bank = value; }, toast: () => {} });
+      await collector.init();
+      window.checkLayout = () => {
+        const banner = document.querySelector('#qm-collector-banner');
+        const box = banner.getBoundingClientRect();
+        const header = document.querySelector('nav').getBoundingClientRect();
+        const results = document.querySelector('.practice-question-results').getBoundingClientRect();
+        const mountedInMain = banner.parentElement === document.querySelector('main');
+        const clearOfHeader = box.top >= header.bottom + 8;
+        const gapBelow = results.top - box.bottom;
+        const noOverflow = banner.scrollWidth <= banner.clientWidth && document.documentElement.scrollWidth <= innerWidth;
+        return { passed: mountedInMain && clearOfHeader && gapBelow < 80 && noOverflow, mountedInMain, clearOfHeader, gapBelow, noOverflow, width: innerWidth };
+      };
+      window.LAYOUT_RESULT = window.checkLayout();
+    })();
+  </script>
+</body>
+</html>

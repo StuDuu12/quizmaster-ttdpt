@@ -1,0 +1,106 @@
+{
+  "manifest_version": 3,
+  "name": "QuizMaster - Trợ lý Trích xuất & Luyện tập Tự động",
+  "version": "3.4.7",
+  "description": "Tự động trích xuất ngân hàng câu hỏi & đáp án đúng từ trang kết quả, đối chiếu và tự động điền/gợi ý đáp án khi luyện tập thi.",
+  "permissions": [
+    "storage",
+    "tabs",
+    "activeTab",
+    "alarms",
+    "sidePanel",
+    "contextMenus",
+    "notifications"
+  ],
+  "host_permissions": [
+    "*://test.learning2ne1.com/*",
+    "*://learning2ne1.com/*",
+    "*://*.learning2ne1.com/*",
+    "https://api.anthropic.com/*",
+    "https://generativelanguage.googleapis.com/*",
+    "https://*.supabase.co/*"
+  ],
+  "side_panel": {
+    "default_path": "practice.html"
+  },
+  "commands": {
+    "capture-page": {
+      "suggested_key": { "default": "Alt+Shift+S" },
+      "description": "Chụp ảnh phần đang hiển thị của trang"
+    },
+    "open-sidepanel": {
+      "suggested_key": { "default": "Alt+Shift+Q" },
+      "description": "Mở QuizMaster trong Side Panel"
+    }
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://test.learning2ne1.com/view/*",
+        "*://learning2ne1.com/view/*",
+        "*://*.learning2ne1.com/view/*"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "js": [
+        "quiz-core.js",
+        "verifier.js",
+        "scan-policy.js",
+        "ai.js",
+        "runner-core.js",
+        "collector.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://quizmaster-ttdpt.vercel.app/*",
+        "https://*.vercel.app/*",
+        "http://127.0.0.1/*",
+        "http://localhost/*"
+      ],
+      "include_globs": [
+        "https://quizmaster-ttdpt.vercel.app/*",
+        "https://quizmaster-ttdpt-*.vercel.app/*",
+        "http://127.0.0.1/*",
+        "http://localhost/*"
+      ],
+      "js": [
+        "web-bridge.js"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "default_bank.json",
+        "syllabus_data.js",
+        "giao_trinh/*",
+        "practice.html",
+        "icons/*"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ],
+  "background": {
+    "service_worker": "background.js"
+  }
+}

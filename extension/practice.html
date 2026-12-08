@@ -1,0 +1,1062 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#2563EB">
+  <link rel="icon" href="data:,">
+  <title>QuizMaster - Ngân hàng câu hỏi & Ôn tập Truyền thông đa phương tiện</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Navigation Header -->
+  <header class="app-header">
+    <div class="qm-brand-hairline" aria-hidden="true"></div>
+    <div class="header-left">
+      <div class="logo">
+        <span class="logo-icon" aria-hidden="true">
+          <svg class="qm-brand-logo-svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#2563EB"/><path d="M4 13.5H6.5V8H9.8V13.5H11.5L14.3 16.5L20 8.5" stroke="#FFFFFF" stroke-width="2.1"/></svg>
+        </span>
+        <div class="logo-text">
+          <h1>QuizMaster</h1>
+          <select id="header-course-select" class="filter-select" aria-label="Chọn học phần" title="Chuyển nhanh học phần">
+            <option value="ttdpt">Truyền thông đa phương tiện</option>
+            <option value="__new__">+ Tạo học phần mới...</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="header-center">
+      <div class="mode-switch" role="tablist" aria-label="Chế độ làm việc">
+        <button class="mode-btn" id="btn-mode-raw" data-mode="raw">Kho câu hỏi<span class="mode-count" id="header-raw-count">0</span></button>
+        <button class="mode-btn" id="btn-mode-runner" data-mode="runner" title="Trình chạy luyện tập 3 topic liên tục & giám sát 3 màn hình live">Chạy 3 Topic<span class="mode-count" id="header-runner-badge">0/3</span></button>
+        <button class="mode-btn" id="btn-mode-docs" data-mode="docs">Giáo trình<span class="mode-count" id="header-docs-count">0</span></button>
+        <button class="mode-btn active" id="btn-mode-practice" data-mode="practice">Luyện tập</button>
+        <button class="mode-btn" id="btn-mode-exam" data-mode="exam">Thi thử</button>
+      </div>
+    </div>
+
+    <div class="header-right">
+      <div class="qm-header-utils" role="toolbar" aria-label="Công cụ nhanh">
+        <button type="button" class="btn btn-outline qm-util-btn" id="btn-quick-find" title="Tìm câu hỏi siêu nhanh toàn Kho (Ctrl+F)">Tìm câu <kbd class="qm-kbd">Ctrl+F</kbd></button>
+        <button type="button" class="btn btn-outline qm-util-btn" id="btn-cmd-palette" title="Mở bảng lệnh nhanh (Ctrl+K)"><kbd class="qm-kbd">Ctrl+K</kbd></button>
+        <details class="qm-header-menu" id="menu-display">
+          <summary class="btn btn-outline qm-util-btn" title="Cỡ chữ, mật độ hiển thị và giao diện">Hiển thị ▾</summary>
+          <div class="qm-header-menu-panel">
+            <div class="qm-seg-row">
+              <span class="qm-seg-label">Cỡ chữ</span>
+              <div class="qm-seg-group" role="group" aria-label="Cỡ chữ">
+                <button type="button" class="qm-seg-btn" data-display-font="sm">A-</button>
+                <button type="button" class="qm-seg-btn active" data-display-font="md">A</button>
+                <button type="button" class="qm-seg-btn" data-display-font="lg">A+</button>
+              </div>
+            </div>
+            <div class="qm-seg-row">
+              <span class="qm-seg-label">Mật độ thẻ</span>
+              <div class="qm-seg-group" role="group" aria-label="Mật độ thẻ">
+                <button type="button" class="qm-seg-btn active" data-display-density="comfortable">Thoáng</button>
+                <button type="button" class="qm-seg-btn" data-display-density="compact">Gọn</button>
+              </div>
+            </div>
+            <div class="qm-seg-row">
+              <span class="qm-seg-label">Giao diện</span>
+              <div class="qm-seg-group" role="group" aria-label="Chủ đề màu">
+                <button type="button" class="qm-seg-btn active" data-display-theme="light">Sáng</button>
+                <button type="button" class="qm-seg-btn" data-display-theme="dark">Tối</button>
+                <button type="button" class="qm-seg-btn" data-display-theme="sepia">Giấy ấm</button>
+              </div>
+            </div>
+            <div class="qm-seg-row">
+              <span class="qm-seg-label">Màu nhấn</span>
+              <div class="qm-seg-group" role="group" aria-label="Màu nhấn">
+                <button type="button" class="qm-seg-btn active" data-display-accent="cobalt">Xanh</button>
+                <button type="button" class="qm-seg-btn" data-display-accent="emerald">Ngọc</button>
+                <button type="button" class="qm-seg-btn" data-display-accent="slate">Xám</button>
+              </div>
+            </div>
+            <div class="qm-seg-row">
+              <span class="qm-seg-label">Phông chữ</span>
+              <div class="qm-seg-group" role="group" aria-label="Phông chữ">
+                <button type="button" class="qm-seg-btn active" data-display-font-family="inter">Inter</button>
+                <button type="button" class="qm-seg-btn" data-display-font-family="plex">Plex</button>
+                <button type="button" class="qm-seg-btn" data-display-font-family="atkinson">Atkinson</button>
+              </div>
+            </div>
+            <div class="qm-seg-row">
+              <span class="qm-seg-label">Khung đọc</span>
+              <div class="qm-seg-group" role="group" aria-label="Độ rộng khung đọc">
+                <button type="button" class="qm-seg-btn active" data-display-width="standard">Chuẩn</button>
+                <button type="button" class="qm-seg-btn" data-display-width="wide">Rộng</button>
+                <button type="button" class="qm-seg-btn" data-display-width="two-col">2 cột</button>
+              </div>
+            </div>
+            <div class="qm-seg-row">
+              <span class="qm-seg-label">Hiệu ứng</span>
+              <div class="qm-seg-group" role="group" aria-label="Mức hiệu ứng chuyển động">
+                <button type="button" class="qm-seg-btn active" data-display-motion="full">Đầy đủ</button>
+                <button type="button" class="qm-seg-btn" data-display-motion="lite">Nhẹ</button>
+                <button type="button" class="qm-seg-btn" data-display-motion="off">Tắt</button>
+              </div>
+            </div>
+            <div class="qm-menu-sep"></div>
+            <label class="ai-check"><input type="checkbox" id="chk-display-recall-blur"> Làm mờ đáp án (Recall Blur)</label>
+            <label class="ai-check"><input type="checkbox" id="chk-display-colorblind"> Hỗ trợ mù màu (WCAG AAA)</label>
+          </div>
+        </details>
+        <details class="qm-header-menu" id="menu-tools">
+          <summary class="btn btn-outline qm-util-btn" title="Thống kê, sao lưu, rà soát và phím tắt">Công cụ ▾</summary>
+          <div class="qm-header-menu-panel">
+            <div class="qm-menu-list">
+              <button type="button" class="qm-menu-item" id="btn-analytics"><span>Thống kê, 417-Tile & Kế hoạch thi</span></button>
+              <button type="button" class="qm-menu-item" id="btn-health-backup"><span>Sao lưu, Chẩn đoán & Nhật ký</span></button>
+              <button type="button" class="qm-menu-item" id="btn-header-triage"><span>Rà soát tập trung</span></button>
+              <button type="button" class="qm-menu-item" id="btn-header-projector"><span>Trình chiếu lớp học (32px)</span></button>
+              <div class="qm-menu-sep"></div>
+              <button type="button" class="qm-menu-item" id="btn-header-shortcuts"><span>Phím tắt bàn phím</span><kbd class="qm-kbd">?</kbd></button>
+              <button type="button" class="qm-menu-item" id="btn-header-onboarding"><span>Hướng dẫn nhanh 4 bước</span></button>
+              <button type="button" class="qm-menu-item" id="btn-header-changelog"><span>Có gì mới (v3.4.7)</span></button>
+            </div>
+          </div>
+        </details>
+      </div>
+      <div class="timer-box realtime" id="timer-box" title="Đồng hồ hệ thống thời gian thực">
+        <span class="timer-icon" id="timer-icon" aria-hidden="true"></span>
+        <div class="clock-details">
+          <span class="timer-val" id="timer-display">--:--:--</span>
+          <span class="date-val" id="date-display">--</span>
+        </div>
+      </div>
+      <button class="btn btn-primary" id="btn-restart-quiz">Vào Luyện tập</button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="main-container">
+    <!-- View 1: Quiz / Practice Interface -->
+    <section class="quiz-section" id="quiz-section">
+      <!-- Exam Urgency 3px Countdown Strip -->
+      <div class="qm-urgency-strip hidden" id="exam-urgency-strip" hidden>
+        <span class="qm-urgency-fill" id="exam-urgency-fill"></span>
+      </div>
+
+      <!-- Study / Exam Simulator Control Bar -->
+      <div class="qm-exam-banner" id="quiz-session-bar">
+        <div id="practice-mode-controls" class="qm-session-controls">
+          <label class="qm-inline-field">
+            <span>Chế độ ôn:</span>
+            <select id="practice-study-mode" class="filter-select">
+              <option value="random">Ngẫu nhiên (10 câu)</option>
+              <option value="fsrs">Ôn cách quãng FSRS / SM-2</option>
+              <option value="mistakes">Sổ tay câu hay sai</option>
+              <option value="flashcard">Thẻ lật Flashcard (FSRS)</option>
+              <option value="cloze">Luyện điền khuyết (Cloze)</option>
+              <option value="sprint">Đua ghép cặp (Match Sprint)</option>
+            </select>
+          </label>
+          <span id="practice-fsrs-stats" class="qm-mono"></span>
+        </div>
+        <div id="exam-mode-controls" class="qm-session-controls hidden" hidden>
+          <label class="qm-inline-field">
+            <span>Chủ đề thi:</span>
+            <select id="exam-topic-select" class="filter-select">
+              <option value="all">Tất cả chủ đề</option>
+            </select>
+          </label>
+          <label class="qm-inline-field">
+            <span>Cấu hình:</span>
+            <select id="exam-sim-preset" class="filter-select">
+              <option value="lms">Mô phỏng learning2ne1 (10 câu / 5 phút / Đạt 80%)</option>
+              <option value="extended">Đề mở rộng (10 câu / 15 phút)</option>
+            </select>
+          </label>
+          <button type="button" class="btn btn-primary" id="btn-start-exam-sim">Bắt đầu lượt thi</button>
+          <span id="exam-history-summary" class="qm-mono"></span>
+        </div>
+      </div>
+
+      <!-- Quiz Top Bar -->
+      <div class="quiz-nav-bar">
+        <div class="nav-bar-left">
+          <button class="btn btn-nav btn-outline" id="btn-prev-q" disabled>← Câu trước</button>
+          <div class="question-indicator">
+            <span id="current-q-num">Câu 1</span> / <span id="total-q-num">10</span>
+          </div>
+          <button class="btn btn-nav btn-primary" id="btn-next-q">Câu tiếp →</button>
+        </div>
+
+        <div class="nav-bar-center">
+          <label class="toggle-hint-label">
+            <input type="checkbox" id="chk-auto-hint" checked>
+            <span class="toggle-slider"></span>
+            <span class="toggle-text">Đối chiếu đáp án</span>
+          </label>
+          <button type="button" class="btn btn-outline" id="btn-flag-q" title="Gắn cờ xem lại câu này (phím F)">Gắn cờ (F)</button>
+          <button type="button" class="btn btn-outline" id="btn-tts-q" title="Đọc to câu hỏi tiếng Việt (TTS)">Đọc to</button>
+          <button type="button" class="btn btn-outline" id="btn-zen-exam" title="Ẩn thanh điều hướng để tập trung làm bài">Tập trung</button>
+        </div>
+
+        <div class="nav-bar-right">
+          <button class="btn btn-submit" id="btn-submit-exam">Nộp bài chấm điểm</button>
+        </div>
+      </div>
+
+      <div class="quiz-layout">
+        <!-- Question Card -->
+        <div class="question-card" id="question-card">
+          <div class="qm-exam-folio-bar is-topic-0" id="exam-folio-bar" aria-hidden="true"></div>
+          <div class="card-header">
+            <div class="q-type-badge" id="q-type-badge">Trắc nghiệm</div>
+            <div class="q-difficulty">Học phần: Truyền thông đa phương tiện</div>
+          </div>
+
+          <div class="q-title-box">
+            <h2 class="q-text" id="q-title">Đang tải câu hỏi...</h2>
+          </div>
+
+          <!-- Dynamic Question Body depending on type -->
+          <div class="q-body" id="q-body"></div>
+
+          <!-- Smart Answer Hint Container -->
+          <div class="hint-card" id="hint-card">
+            <div class="hint-header">
+              <span class="hint-title">Đáp án đối chiếu từ ngân hàng</span>
+              <div style="display:flex; gap:6px;">
+                <button type="button" class="btn-autofill-action" id="btn-quiz-open-slide">Xem slide đối chiếu</button>
+                <button class="btn-autofill-action" id="btn-autofill-current">Điền câu này</button>
+              </div>
+            </div>
+            <div class="hint-content" id="hint-answer-text">Chưa có dữ liệu đáp án.</div>
+          </div>
+
+          <!-- FSRS / SM-2 Spaced Repetition Self-Rating Bar (#17) -->
+          <div class="qm-fsrs-bar hidden" id="fsrs-rating-bar" hidden>
+            <div>
+              <strong>Đánh giá ghi nhớ (FSRS / SM-2)</strong>
+              <span id="fsrs-card-meta" class="qm-mono" style="margin-left:8px; font-size:12px; color:var(--text-muted);">Thẻ mới</span>
+            </div>
+            <div class="qm-fsrs-actions">
+              <button type="button" class="btn btn-outline qm-fsrs-btn is-again" data-fsrs-quality="1">1. Quên</button>
+              <button type="button" class="btn btn-outline qm-fsrs-btn is-hard" data-fsrs-quality="2">2. Khó</button>
+              <button type="button" class="btn btn-outline qm-fsrs-btn is-good" data-fsrs-quality="3">3. Tốt</button>
+              <button type="button" class="btn btn-outline qm-fsrs-btn is-easy" data-fsrs-quality="4">4. Dễ</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Question Grid Sidebar -->
+        <aside class="sidebar-palette">
+          <div class="palette-header">
+            <h3>Danh sách câu hỏi</h3>
+            <span class="palette-progress" id="palette-progress">0/10 đã làm</span>
+          </div>
+
+          <div class="palette-grid" id="palette-grid"></div>
+
+          <div class="palette-legend">
+            <div class="legend-item"><span class="legend-dot active"></span> Đang xem</div>
+            <div class="legend-item"><span class="legend-dot answered"></span> Đã làm</div>
+            <div class="legend-item"><span class="legend-dot empty"></span> Chưa làm</div>
+          </div>
+
+          <div class="quick-bank-tools">
+            <h4>Thao tác nhanh</h4>
+            <button class="btn btn-block btn-outline" id="btn-auto-solve-all" title="Tự động điền đáp án các câu đã xác nhận, không tự nộp bài">
+              Điền tự động cả bài
+            </button>
+            <button class="btn btn-block btn-outline" id="btn-export-bank">
+              Xuất ngân hàng JSON
+            </button>
+            <button class="btn btn-block btn-outline" id="btn-import-bank-trigger">
+              Nhập câu hỏi JSON
+            </button>
+            <input type="file" id="bank-file-input" style="display:none;" accept=".json">
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- View 2: Detailed Results / Review Table -->
+    <section class="results-section hidden" id="results-section">
+      <div class="results-summary-card">
+        <div class="qm-results-visuals">
+          <div id="res-donut-slot" aria-label="Biểu đồ tỷ lệ đúng"></div>
+          <div class="summary-left">
+            <h2>Kết quả bài làm</h2>
+            <p class="summary-subtitle">Đối chiếu chi tiết bài làm của bạn với đáp án chuẩn trong hệ thống</p>
+            <div class="score-chips">
+              <div class="chip">
+                <span class="chip-label">Điểm số</span>
+                <span class="chip-value" id="res-score-val">0/10</span>
+              </div>
+              <div class="chip">
+                <span class="chip-label">Tỷ lệ đúng</span>
+                <span class="chip-value" id="res-percent-val">0%</span>
+              </div>
+              <div class="chip">
+                <span class="chip-label">Thời gian</span>
+                <span class="chip-value" id="res-time-val">0 giây</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="summary-right">
+          <button class="btn btn-primary" id="btn-review-wrong-now" hidden>Ôn lại câu vừa sai</button>
+          <button class="btn btn-primary" id="btn-retake-quiz">Làm lại đề này</button>
+          <button class="btn btn-outline" id="btn-new-random-quiz">Tạo đề ngẫu nhiên mới</button>
+        </div>
+      </div>
+
+      <div class="qm-ana-visuals" id="res-analytics-strip" style="margin-bottom:14px;">
+        <div class="qm-ana-vis-card">
+          <h5>Xu hướng điểm thi gần nhất (mốc 80%)</h5>
+          <div id="res-sparkline-slot"></div>
+        </div>
+        <div class="qm-ana-vis-card">
+          <h5>Độ chính xác theo chủ đề & dạng câu</h5>
+          <div id="res-breakdown-slot"></div>
+        </div>
+      </div>
+
+      <div class="qm-smart-views" id="res-filter-tabs" role="tablist" aria-label="Lọc bảng kết quả">
+        <button type="button" class="qm-smart-pill active" data-res-filter="all">Tất cả</button>
+        <button type="button" class="qm-smart-pill" data-res-filter="wrong">Câu sai</button>
+        <button type="button" class="qm-smart-pill" data-res-filter="correct">Câu đúng</button>
+        <button type="button" class="qm-smart-pill" data-res-filter="flagged">Đã gắn cờ</button>
+      </div>
+
+      <div class="table-container">
+        <table class="exam-review-table">
+          <thead>
+            <tr>
+              <th style="width: 48px;">#</th>
+              <th>Câu hỏi</th>
+              <th>Đáp án đã chọn</th>
+              <th>Đáp án đúng</th>
+              <th style="width: 100px;">Kết quả</th>
+              <th style="width: 96px;">Thời gian</th>
+              <th style="width: 140px;">Chủ đề</th>
+            </tr>
+          </thead>
+          <tbody id="results-table-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- View 3: Question Bank Manager -->
+    <section class="bank-section kho hidden" id="bank-section">
+      <aside class="kho-side" aria-label="Bộ lọc và công cụ">
+        <div class="bank-search-control kho-search">
+          <label for="bank-search-box" class="visually-hidden">Tìm trong kho</label>
+          <input type="search" id="bank-search-box" class="search-input" placeholder="Tìm câu hỏi, lựa chọn...">
+          <button type="button" id="bank-clear-search" aria-label="Xóa từ khóa">×</button>
+        </div>
+        <div class="kho-group">
+          <p class="kho-group-title">Trạng thái đáp án</p>
+          <div id="kho-status-list" class="kho-list" role="group" aria-label="Lọc theo trạng thái đáp án"></div>
+        </div>
+        <div class="kho-group">
+          <p class="kho-group-title">Dạng câu hỏi</p>
+          <div id="bank-type-tabs" class="kho-list" role="group" aria-label="Lọc theo dạng câu"></div>
+        </div>
+        <div class="kho-group kho-selects-grid">
+          <label>Chủ đề<select id="bank-topic-filter" class="filter-select"><option value="all">Tất cả chủ đề</option></select></label>
+          <label>Cụm tương tự<select id="bank-family-filter" class="filter-select"><option value="all">Tất cả câu hỏi</option></select></label>
+          <label>Nguồn<select id="bank-source-filter" class="filter-select"><option value="all">Tất cả nguồn</option><option value="test">Trang test</option><option value="real">Trang thật</option><option value="unknown">Chưa rõ nguồn</option></select></label>
+          <label>Sắp xếp<select id="bank-sort-order" class="filter-select"><option value="newest">Mới nhất</option><option value="oldest">Cũ nhất</option><option value="topic">Theo chủ đề</option><option value="pinned">Ghim lên đầu</option></select></label>
+        </div>
+        <select id="bank-type-filter" hidden aria-hidden="true"><option value="ALL">Tất cả</option><option value="multiplechoice">Trắc nghiệm</option><option value="match">Nối cột</option><option value="fill">Điền từ</option><option value="sequences">Sắp xếp</option></select>
+        <select id="kho-status-filter" hidden aria-hidden="true"><option value="all">all</option><option value="none">none</option><option value="draft">draft</option><option value="locked">locked</option><option value="disputed">disputed</option><option value="families">families</option><option value="anomalies">anomalies</option><option value="deleted">deleted</option><option value="incomplete">incomplete</option></select>
+        <select id="bank-search-scope" hidden aria-hidden="true"><option value="all">all</option></select>
+        <select id="bank-status-filter" hidden aria-hidden="true"><option value="all">all</option></select>
+
+        <details class="ai-settings kho-panel">
+          <summary><span class="kho-panel-dot is-ai" aria-hidden="true"></span>Trợ lý AI <span id="ai-status">chưa có API key</span></summary>
+          <div class="ai-settings-grid">
+            <label>Nhà cung cấp<select id="ai-provider" class="filter-select"></select></label>
+            <label>Mức suy luận<select id="ai-effort" class="filter-select"></select></label>
+            <label>API key Claude<input type="text" class="secret-input" id="ai-key" autocomplete="off" spellcheck="false" placeholder="sk-ant-api03-..."></label>
+            <label>Model Claude<select id="ai-model" class="filter-select"></select></label>
+            <label>API key Gemini<input type="text" class="secret-input" id="ai-gemini-key" autocomplete="off" spellcheck="false" placeholder="AIza..."></label>
+            <label>Model Gemini<select id="ai-gemini-model" class="filter-select"></select></label>
+            <label>Base URL (Ollama/OpenAI)<input type="text" id="ai-custom-url" autocomplete="off" spellcheck="false" placeholder="http://localhost:11434/v1"></label>
+            <label>Model cục bộ / OpenAI<input type="text" id="ai-custom-model" autocomplete="off" spellcheck="false" placeholder="qwen2.5:14b"></label>
+            <label style="grid-column: 1 / -1;">API key tùy chọn (để trống nếu dùng Ollama localhost)<input type="text" class="secret-input" id="ai-custom-key" autocomplete="off" spellcheck="false" placeholder="sk-... (tùy chọn)"></label>
+            <label class="ai-check"><input type="checkbox" id="ai-auto"> Tự giải câu mới khi quét</label>
+            <label class="ai-check"><input type="checkbox" id="ai-consensus"> Bỏ phiếu đồng thuận AI (3 lượt)</label>
+            <div class="ai-settings-actions" style="grid-column: 1 / -1;">
+              <button type="button" id="btn-pin-vault-lock" class="btn btn-outline" title="Mã hóa API key bằng mã PIN (PBKDF2 + AES-GCM)">Khóa key bằng PIN</button>
+              <button type="button" id="btn-pin-vault-unlock" class="btn btn-outline" hidden>Mở khóa PIN</button>
+              <span id="ai-vault-status" class="ai-note" style="grid-column: 1 / -1; margin: 0;"></span>
+            </div>
+            <p id="ai-cost-preview" class="ai-note qm-mono" style="grid-column: 1 / -1; margin: 0;" aria-live="polite"></p>
+            <div class="ai-settings-actions">
+              <button type="button" id="ai-answer-all" class="btn btn-primary">Giải các câu đang lọc</button>
+              <button type="button" id="ai-verify-all" class="btn btn-outline" style="grid-column: 1 / -1;">Kiểm định chéo 3 chủ đề</button>
+              <span id="ai-progress" aria-live="polite" style="grid-column: 1 / -1;"></span>
+            </div>
+          </div>
+          <p class="ai-note">API key chỉ lưu cục bộ trên trình duyệt này. Khi có cả 2 key Claude & Gemini, chế độ Kiểm định tự động đối chiếu chéo 2 model.</p>
+        </details>
+
+        <details class="ai-settings kho-panel" id="deduction-panel">
+          <summary><span class="kho-panel-dot is-deduct" aria-hidden="true"></span>Đối chiếu điểm % <span id="deduction-status">0 lượt</span></summary>
+          <div class="ai-settings-grid">
+            <div class="deduction-stats" id="deduction-summary">Chưa có lượt nộp bài nào. Khi bạn tự nộp bài trên learning2ne1.com, tiện ích tự đọc điểm % để chứng minh câu Đúng và loại trừ câu Sai.</div>
+            <div class="deduction-manual-box" id="deduction-manual-box" hidden>
+              <label>Ghi nhanh điểm % lượt vừa nộp (<span id="deduction-pending-info">10 câu</span>)
+                <span class="sync-code-field">
+                  <input type="number" id="deduction-pct-input" min="0" max="100" step="10" placeholder="VD: 90">
+                  <button type="button" id="deduction-record-btn" class="btn btn-primary">Ghi điểm</button>
+                </span>
+              </label>
+            </div>
+            <div class="ai-settings-actions">
+              <button type="button" id="deduction-recompute" class="btn btn-outline">Giải lại hệ %</button>
+              <button type="button" id="deduction-probe-btn" class="btn btn-primary">Gợi ý lượt thi tiếp</button>
+              <button type="button" id="deduction-clear" class="btn btn-outline" style="grid-column: 1 / -1;">Xóa lịch sử %</button>
+            </div>
+            <div id="deduction-probe-out" class="deduction-stats" hidden></div>
+          </div>
+        </details>
+
+        <details class="ai-settings kho-panel" id="sync-panel">
+          <summary><span class="kho-panel-dot is-sync" aria-hidden="true"></span>Đồng bộ nhóm <span id="sync-status">chưa bật</span></summary>
+          <div class="ai-settings-grid">
+            <label class="sync-group-label" id="sync-group-row">Mã nhóm (dãy số)
+              <span class="sync-code-field">
+                <input type="text" id="sync-group" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="vd: 5829140376">
+                <button type="button" id="sync-copy-code" class="btn btn-outline sync-eye" title="Sao chép mã số nhóm">Chép</button>
+              </span>
+            </label>
+
+            <div class="member-connected-box" id="member-connected-box" hidden>
+              <span class="member-connected-badge">Đã kết nối qua mã mời 40s</span>
+              <button type="button" id="member-leave-btn" class="btn btn-outline">Rời nhóm</button>
+            </div>
+
+            <div class="sync-primary-actions" id="sync-primary-actions">
+              <button type="button" id="sync-gen" class="btn btn-outline">Tạo mã nhóm</button>
+              <button type="button" id="sync-now" class="btn btn-primary">Đồng bộ ngay</button>
+            </div>
+
+            <div class="totp-card" id="totp-box" hidden>
+              <div class="totp-head">
+                <span class="totp-badge-label">Mã mời 6 số & QR (40s)</span>
+                <span class="totp-timer-text" id="totp-Support-timer"><b id="totp-remaining">40</b>s</span>
+              </div>
+              <div class="totp-code-row">
+                <span class="qm-totp-ring-slot" id="totp-ring-slot" aria-hidden="true"></span>
+                <span class="totp-digits" id="totp-code" aria-live="polite">--- ---</span>
+                <button type="button" id="totp-copy" class="btn btn-primary totp-copy-btn">Chép mã</button>
+              </div>
+              <div class="totp-progress-track"><div class="totp-progress-fill" id="totp-bar"></div></div>
+              <div class="qm-qr-box" id="totp-qr-box" aria-label="Mã QR tham gia nhanh 40 giây"></div>
+            </div>
+
+            <label class="ai-check"><input type="checkbox" id="sync-on"> Tự động đồng bộ mỗi 2 phút</label>
+            <p id="sync-detail" class="ai-note" aria-live="polite"></p>
+
+            <details class="sync-owner-only sync-advanced" id="sync-advanced-box">
+              <summary>Tùy chọn nâng cao</summary>
+              <div class="sync-owner-inner">
+                <label>Project URL<input type="text" id="sync-url" autocomplete="off" spellcheck="false" placeholder="https://xxxx.supabase.co"></label>
+                <label>Anon key<input type="text" class="secret-input" id="sync-key" autocomplete="off" spellcheck="false" placeholder="eyJ..."></label>
+                <label>Tên hiển thị trong nhóm<input type="text" id="sync-handle" autocomplete="off" spellcheck="false" placeholder="vd: Minh K71"></label>
+                <label class="ai-check" style="justify-content:space-between;">
+                  <span><input type="checkbox" id="sync-realtime"> Đồng bộ trực tiếp WebSocket</span>
+                  <span style="font-size:11.5px; color:var(--text-muted);"><span class="qm-sync-dot" id="sync-rt-dot"></span><span id="sync-rt-status">Tắt</span></span>
+                </label>
+                <label class="ai-check" id="sync-freeze-row"><input type="checkbox" id="sync-freeze"> Đóng băng Kho chuẩn (chặn ghi đè)</label>
+
+                <div class="sync-advanced-actions">
+                  <button type="button" id="sync-check" class="btn btn-outline">Kiểm tra</button>
+                  <button type="button" id="sync-reset" class="btn btn-outline" title="Bỏ mốc đã đồng bộ, kéo và đẩy lại toàn bộ Kho">Đồng bộ lại</button>
+                  <button type="button" id="sync-share-readonly" class="btn btn-outline">Link chỉ đọc</button>
+                  <button type="button" id="sync-health-backup-btn" class="btn btn-outline" title="Kiểm tra sức khỏe Supabase, bộ nhớ ảnh và sao lưu 5 mốc">Sức khỏe & Lưu</button>
+                </div>
+
+                <details class="sync-help">
+                  <summary>Hướng dẫn thiết lập Supabase</summary>
+                  <ol>
+                    <li>Tạo project miễn phí tại <a href="https://supabase.com" target="_blank" rel="noopener noreferrer">supabase.com</a>.</li>
+                    <li>Mở <b>SQL Editor</b>, dán SQL thiết lập và bấm Run.</li>
+                    <li>Tạo mã nhóm bằng số và chia sẻ mã mời 6 số hoặc QR (40 giây) cho thành viên.</li>
+                  </ol>
+                  <button type="button" id="sync-copy-sql" class="btn btn-outline">Chép SQL thiết lập</button>
+                </details>
+              </div>
+            </details>
+          </div>
+        </details>
+
+        <p id="raw-bank-guide" class="kho-hint">Thu thập thêm: mở <a href="https://learning2ne1.com/view/chude_8.html" target="_blank" rel="noopener noreferrer">trang chủ đề ↗</a> và bấm <strong>Quét</strong>.</p>
+
+        <div class="kho-side-footer">
+          <button type="button" class="kho-live-pill" id="kho-live-pill" title="Xem trạng thái đồng bộ và chẩn đoán hệ thống">
+            <span class="kho-live-pill-left">
+              <span class="kho-live-dot" id="kho-live-dot" aria-hidden="true"></span>
+              <span id="kho-live-text">Cục bộ · 0 câu</span>
+            </span>
+            <span id="kho-live-sub" class="qm-mono">Đồng bộ</span>
+          </button>
+        </div>
+      </aside>
+
+      <div class="kho-main">
+        <section class="kho-welcome" id="kho-welcome" hidden aria-labelledby="kho-welcome-title">
+          <div class="kho-welcome-body">
+            <div class="qm-empty-illo" id="kho-welcome-illo" aria-hidden="true"></div>
+            <h3 id="kho-welcome-title">Nhập mã số để đồng bộ Kho câu hỏi</h3>
+            <p>Nhập mã mời 6 số (hiệu lực 40 giây), quét mã QR, hoặc nhập mã nhóm dạng số để mở Kho dùng chung.</p>
+            <div class="kho-join-row">
+              <input type="text" id="kho-join-code" class="totp-join-input" inputmode="numeric" maxlength="64" autocomplete="one-time-code" spellcheck="false" placeholder="vd: 482 915">
+              <button type="button" id="kho-join" class="btn btn-primary">Vào Kho</button>
+              <button type="button" id="kho-create-group" class="btn btn-outline">Tạo mã nhóm</button>
+              <button type="button" id="kho-open-default" class="btn btn-outline" hidden>Mở Kho mặc định</button>
+            </div>
+            <p id="kho-join-note" class="kho-hint" aria-live="polite"></p>
+          </div>
+        </section>
+
+        <div class="kho-head">
+          <div style="display:flex; align-items:flex-start; gap:10px;">
+            <button type="button" id="btn-toggle-sidebar" class="btn btn-outline qm-util-btn" title="Thu gọn hoặc mở rộng thanh lọc bên trái ([)">Bộ lọc <kbd class="qm-kbd">[</kbd></button>
+            <div>
+              <h2 id="bank-title">Kho câu hỏi</h2>
+              <p id="bank-summary" class="bank-summary">Đang tải dữ liệu...</p>
+            </div>
+          </div>
+          <div class="kho-progress-labeled" id="kho-progress-wrap" title="Tiến độ chốt đáp án Kho câu hỏi">
+            <div class="kho-progress-meta">
+              <span>Đã chốt: <b id="kho-prog-locked">0/0 (0%)</b></span>
+              <span>Nháp AI: <b id="kho-prog-draft">0</b></span>
+            </div>
+            <div class="kho-progress-track" id="kho-progress" aria-hidden="true"><span class="kho-prog-ticks" aria-hidden="true"></span></div>
+          </div>
+        </div>
+
+        <div class="bank-results-bar">
+          <span id="bank-result-count" aria-live="polite"></span>
+          <span id="bank-template-note" class="bank-template-note" aria-live="polite"></span>
+          <button type="button" id="kho-open-runner" class="btn btn-outline" title="Mở tab Trình chạy 3 Topic liên tục và màn hình theo dõi 3 cột live">Chạy 3 Topic</button>
+          <button type="button" id="kho-focus-triage" class="btn btn-outline" title="Mở chế độ rà soát tập trung song song slide giáo trình">Rà soát tập trung</button>
+          <button type="button" id="kho-view-toggle" class="btn btn-outline" title="Chuyển giữa dạng thẻ chi tiết và bảng gọn">Dạng bảng</button>
+          <button type="button" id="kho-family-group-toggle" class="btn btn-outline" title="Gom nhóm các câu cùng cụm biến thể thành thẻ gộp">Nhóm cụm</button>
+          <button type="button" id="kho-dedup-btn" class="btn btn-outline" title="Quét và gộp câu gần trùng lặp trong Kho (Web Worker)">Tìm trùng</button>
+          <button type="button" id="kho-add-question" class="btn btn-outline" title="Thêm câu hỏi thủ công vào Kho">+ Thêm câu</button>
+          <button type="button" id="kho-verify-filtered" class="btn btn-outline" title="Đối chiếu chéo công thức + giáo trình PDF + AI phản biện cho các câu đang lọc">Kiểm định chéo</button>
+          <button type="button" id="kho-select-all" class="btn btn-outline">Chọn tất cả</button>
+          <button type="button" id="bank-refresh" class="btn btn-outline">Làm mới</button>
+          <details class="qm-header-menu" id="kho-io-menu">
+            <summary class="btn btn-outline">Xuất / Nhập ▾</summary>
+            <div class="qm-header-menu-panel">
+              <div class="qm-menu-list">
+                <button type="button" id="tpl-sample" class="qm-menu-item"><span>Tải file mẫu Excel (.xlsx)</span></button>
+                <button type="button" id="tpl-export" class="qm-menu-item"><span>Xuất Excel (đang lọc)</span></button>
+                <button type="button" id="tpl-import" class="qm-menu-item"><span>Nhập từ Excel / mẫu...</span></button>
+                <div class="qm-menu-sep"></div>
+                <button type="button" id="kho-export-anki" class="qm-menu-item"><span>Xuất Anki TSV (đang lọc)</span></button>
+                <button type="button" id="kho-export-notion" class="qm-menu-item"><span>Xuất Notion CSV (đang lọc)</span></button>
+                <button type="button" id="kho-export-quizlet" class="qm-menu-item"><span>Xuất Quizlet TXT (đang lọc)</span></button>
+                <button type="button" id="kho-export-md" class="qm-menu-item"><span>Xuất Markdown ôn tập (kèm ảnh)</span></button>
+                <button type="button" id="kho-import-md" class="qm-menu-item"><span>Nhập câu hỏi Markdown (.md)...</span></button>
+                <div class="qm-menu-sep"></div>
+                <button type="button" id="kho-print-builder" class="qm-menu-item"><span>Tùy chỉnh bản in A4 / A5...</span></button>
+                <button type="button" id="kho-print-study" class="qm-menu-item"><span>In nhanh phiếu ôn A4 (có đáp án)</span></button>
+                <button type="button" id="kho-print-exam" class="qm-menu-item"><span>In nhanh đề tự luyện A4 (ẩn đáp án)</span></button>
+                <div class="qm-menu-sep"></div>
+                <button type="button" id="kho-export-patch" class="qm-menu-item"><span>Xuất bản vá Delta (.qmpatch.json)</span></button>
+                <button type="button" id="kho-import-patch" class="qm-menu-item"><span>Áp dụng bản vá Delta...</span></button>
+                <button type="button" id="bank-export-visible" class="qm-menu-item"><span>Xuất lọc (JSON)</span></button>
+                <button type="button" id="bank-export-all" class="qm-menu-item"><span>Xuất toàn bộ (JSON)</span></button>
+                <button type="button" id="bank-import" class="qm-menu-item"><span>Nhập câu hỏi JSON...</span></button>
+              </div>
+            </div>
+          </details>
+          <input type="file" id="tpl-file" accept=".xlsx,.json,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+          <input type="file" id="kho-patch-file" accept=".json,.qmpatch.json,application/json" hidden>
+          <input type="file" id="kho-md-file" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden>
+        </div>
+
+        <div id="kho-smart-views" class="qm-smart-views" role="group" aria-label="Bộ lọc nhanh thông minh">
+          <button type="button" class="qm-smart-pill qm-sv-img" data-smart-view="has:image">Câu có ảnh</button>
+          <button type="button" class="qm-smart-pill qm-sv-math" data-smart-view="has:math">Câu công thức</button>
+          <button type="button" class="qm-smart-pill qm-sv-trap" data-smart-view="has:trap">Bẫy câu chữ</button>
+          <button type="button" class="qm-smart-pill qm-sv-anomaly" data-smart-view="anomalies" id="smart-pill-anomalies">Bất thường cụm</button>
+          <button type="button" class="qm-smart-pill qm-sv-pin" data-smart-view="pinned">Đã ghim</button>
+          <button type="button" class="qm-smart-pill qm-sv-note" data-smart-view="has:note">Có ghi chú</button>
+        </div>
+
+        <div id="kho-active-filters" class="qm-filter-chips" hidden role="region" aria-label="Bộ lọc đang bật"></div>
+
+        <div class="qm-bulk-bar" id="kho-bulk" hidden role="region" aria-label="Thao tác hàng loạt">
+          <span>Đã chọn <b id="kho-sel-count">0</b> câu</span>
+          <button type="button" class="btn btn-primary" id="kho-lock-selected">Chốt tất cả</button>
+          <button type="button" class="btn btn-outline" id="kho-ask-selected">Hỏi AI</button>
+          <button type="button" class="btn btn-outline" id="kho-verify-selected">Kiểm định</button>
+          <button type="button" class="btn btn-outline" id="kho-sel-filtered">Chọn đang lọc</button>
+          <button type="button" class="btn btn-danger" id="kho-del-selected">Xóa câu</button>
+          <button type="button" class="btn btn-primary" id="kho-restore-selected" hidden>Khôi phục</button>
+          <button type="button" class="btn btn-outline" id="kho-sel-clear">Bỏ chọn</button>
+        </div>
+
+        <div class="kho-backfill-bar" id="kho-backfill-bar" hidden>
+          <span id="kho-backfill-msg">Các câu này mới chỉ có phần văn bản từ bảng kết quả cũ. Bấm để tự động dò quét bổ sung cột và lựa chọn qua cả 3 chủ đề (không nộp bài, an toàn mốc 80%).</span>
+          <a class="btn btn-primary" id="kho-backfill-launch" href="https://learning2ne1.com/view/chude_8.html#backfill" target="_blank" rel="noopener noreferrer">Dò quét bù qua 3 chủ đề ↗</a>
+        </div>
+        <div class="bank-items-grid" id="bank-items-grid"></div>
+        <div id="bank-empty" class="kho-empty-card hidden">
+          <h3>Không tìm thấy câu hỏi phù hợp</h3>
+          <p>Thử xóa từ khóa tìm kiếm hoặc chọn lại bộ lọc ở thanh bên trái.</p>
+        </div>
+
+        <nav class="bank-pagination qm-pager-sticky" aria-label="Phân trang">
+          <button type="button" id="bank-prev-page" class="btn btn-outline page-nav-btn">← Trước</button>
+          <div class="page-numbers" id="bank-page-numbers" role="group" aria-label="Chọn trang"></div>
+          <button type="button" id="bank-next-page" class="btn btn-outline page-nav-btn">Sau →</button>
+          <div class="page-jump-wrap">
+            <label for="bank-page-select">Trang</label>
+            <select id="bank-page-select" class="page-select" aria-label="Nhảy tới trang"></select>
+            <input type="text" id="bank-jump-input" class="qm-jump-input" placeholder="Trang / #ID" aria-label="Nhảy tới số trang hoặc mã #ID" spellcheck="false" autocomplete="off">
+            <select id="bank-page-size" class="page-select" aria-label="Số câu mỗi trang">
+              <option value="20">20 / trang</option>
+              <option value="50">50 / trang</option>
+              <option value="100">100 / trang</option>
+            </select>
+            <button type="button" id="bank-back-top" class="btn btn-outline qm-back-top" title="Cuộn về đầu danh sách">Lên đầu ↑</button>
+          </div>
+          <span id="bank-page-info" class="visually-hidden"></span>
+        </nav>
+      </div>
+    </section>
+
+    <!-- View 4: Syllabus / Giáo trình học phần -->
+    <section class="docs-section kho hidden" id="docs-section">
+      <aside class="kho-side docs-side" aria-label="Danh sách giáo trình">
+        <div class="bank-search-control kho-search">
+          <label for="docs-search-box" class="visually-hidden">Tìm trong giáo trình</label>
+          <input type="search" id="docs-search-box" class="search-input" placeholder="Tra cứu nội dung bài giảng...">
+        </div>
+        <div class="kho-group">
+          <p class="kho-group-title">Công cụ trực quan</p>
+          <div class="kho-list">
+            <button type="button" id="docs-open-lab" class="kho-item"><span>Mô phỏng Mã đường & Công thức</span><span class="kho-count">SVG</span></button>
+          </div>
+        </div>
+        <div class="kho-group">
+          <p class="kho-group-title">Tài liệu học phần (<span id="docs-total-count">0</span>)</p>
+          <div id="docs-file-list" class="kho-list" role="listbox" aria-label="Tệp giáo trình"></div>
+        </div>
+        <div class="kho-group">
+          <p class="kho-group-title">Bổ sung tài liệu</p>
+          <div class="kho-tool-row">
+            <button type="button" id="docs-upload-btn" class="btn btn-primary" style="grid-column: 1 / -1;">Tải tệp giáo trình lên</button>
+            <input type="file" id="docs-file-input" accept=".pdf,.txt,.md,.json,.html" multiple hidden>
+          </div>
+          <p class="kho-hint">Hỗ trợ PDF, TXT, Markdown. Văn bản trích xuất được đồng bộ nhóm và đối chiếu trực tiếp khi AI giải câu hỏi.</p>
+        </div>
+      </aside>
+      <div class="kho-main docs-main">
+        <div class="docs-chapter-stripe is-ch-0" id="docs-chapter-stripe" aria-hidden="true"></div>
+        <div class="kho-head">
+          <div>
+            <h2 id="docs-viewer-title">Giáo trình học phần</h2>
+            <p id="docs-viewer-meta" class="bank-summary">Chọn tài liệu ở thanh bên trái để đọc trực tiếp hoặc tra cứu từ khóa.</p>
+          </div>
+          <div class="docs-head-actions" id="docs-head-actions"></div>
+        </div>
+        <div id="docs-search-hits" class="docs-search-hits" hidden></div>
+        <div id="docs-toc-bar" class="qm-smart-views" hidden aria-label="Mục lục trang giáo trình"></div>
+        <div id="docs-related-qs" class="qm-note-box" hidden aria-label="Câu hỏi liên quan giáo trình"></div>
+        <div id="signal-lab-view" class="signal-lab" hidden>
+          <div class="qm-lab-tabs" id="lab-sub-tabs" role="tablist" aria-label="Phân mục Phòng Lab Đa phương tiện">
+            <button type="button" class="qm-lab-tab active" data-lab-tab="waves" role="tab" aria-selected="true">Mã đường SVG</button>
+            <button type="button" class="qm-lab-tab" data-lab-tab="reverse" role="tab" aria-selected="false">Giải mã ngược</button>
+            <button type="button" class="qm-lab-tab" data-lab-tab="crc" role="tab" aria-selected="false">CRC Mod-2</button>
+            <button type="button" class="qm-lab-tab" data-lab-tab="huffman" role="tab" aria-selected="false">Cây Huffman SVG</button>
+            <button type="button" class="qm-lab-tab" data-lab-tab="signals" role="tab" aria-selected="false">PCM, Gói tin & Nén</button>
+            <button type="button" class="qm-lab-tab" data-lab-tab="formulas" role="tab" aria-selected="false">Thẻ Công thức & Sinh bài</button>
+          </div>
+
+          <section class="lab-card" data-lab-panel="waves">
+            <div class="lab-card-head">
+              <div>
+                <h3>Bộ vẽ dạng sóng Mã đường tương tác (Line Coding)</h3>
+                <p class="lab-sub">Bấm trực tiếp vào từng ô bit để lật 0/1; di chuột để xem thước gióng dọc đồng bộ giữa các chuẩn.</p>
+              </div>
+              <div class="lab-presets">
+                <button type="button" class="btn btn-outline lab-preset-btn" data-bits="10110000101">Mẫu 10110000101</button>
+                <button type="button" class="btn btn-outline lab-preset-btn" data-bits="00111010010111">BT1 (Slide 46)</button>
+                <button type="button" class="btn btn-outline lab-preset-btn" data-bits="1011000110000011">BT2 (Slide 47)</button>
+                <button type="button" class="btn btn-outline" id="lab-export-wave-svg">Tải SVG</button>
+                <button type="button" class="btn btn-outline" id="lab-export-wave-png">Tải PNG</button>
+              </div>
+            </div>
+            <div class="lab-controls">
+              <label class="lab-bit-field">Chuỗi bit nhị phân (4-32 bit)
+                <input type="text" id="lab-bits" class="search-input lab-mono-input" value="10110000101" maxlength="36" spellcheck="false" autocomplete="off">
+              </label>
+              <label>Quy ước Manchester
+                <select id="lab-manchester-mode" class="filter-select">
+                  <option value="thomas">Giáo trình (1: +V -> -V, 0: -V -> +V)</option>
+                  <option value="ieee">IEEE 802.3 (1: -V -> +V, 0: +V -> -V)</option>
+                </select>
+              </label>
+              <label class="ai-check" style="align-self:end; height:36px;">
+                <input type="checkbox" id="lab-show-extra"> Hiện thêm NRZ-I, RZ, Diff. Manchester
+              </label>
+            </div>
+            <p class="lab-poly-bar">Biểu diễn đa thức: <code id="lab-poly-out">x^10 + x^8 + x^7 + x^2 + 1</code></p>
+            <div id="lab-wave-grid" class="lab-wave-grid lab-canvas-grid"></div>
+          </section>
+
+          <section class="lab-card" id="lab-reverse-decoder-card" data-lab-panel="reverse" hidden>
+            <div class="lab-card-head">
+              <div>
+                <h3>Bộ giải mã ngược dạng sóng Mã đường (Reverse Waveform Pad)</h3>
+                <p class="lab-sub">Bấm vào bảng mức +V / 0 / -V cho từng bit hoặc nhập chuỗi mức để giải mã ngược theo cả 8 chuẩn mã đường.</p>
+              </div>
+              <div class="lab-presets">
+                <button type="button" class="btn btn-outline" id="lab-dec-from-top">Nạp từ dạng sóng trên</button>
+                <button type="button" class="btn btn-outline" id="lab-dec-add-slot">+ Thêm bit</button>
+                <button type="button" class="btn btn-outline" id="lab-dec-clear">Đặt lại</button>
+              </div>
+            </div>
+            <div class="lab-controls">
+              <label>Chuẩn mã đường
+                <select id="lab-decode-scheme" class="filter-select"></select>
+              </label>
+              <label>Quy ước Manchester
+                <select id="lab-decode-manchester" class="filter-select">
+                  <option value="thomas">Giáo trình (1: +V -> -V, 0: -V -> +V)</option>
+                  <option value="ieee">IEEE 802.3 (1: -V -> +V, 0: +V -> -V)</option>
+                </select>
+              </label>
+              <label class="lab-bit-field">Chuỗi mức (+1, 0, -1 cách nhau bởi dấu phẩy hoặc khoảng trắng)
+                <input type="text" id="lab-decode-input" class="search-input lab-mono-input" value="+1,-1, -1,+1, +1,-1, +1,-1" spellcheck="false" autocomplete="off">
+              </label>
+            </div>
+            <div id="lab-decode-slots" style="margin:10px 0;"></div>
+            <div class="lab-calc-out" id="lab-decode-out"></div>
+          </section>
+
+          <section class="lab-card" data-lab-panel="crc" hidden>
+            <div class="lab-card-head">
+              <div>
+                <h3>Chia đa thức CRC Mod-2 (Cột phép chia XOR trực quan)</h3>
+                <p class="lab-sub">Nhập dữ liệu và đa thức sinh để xem từng bước XOR thẳng hàng và phần dư CRC.</p>
+              </div>
+            </div>
+            <div class="lab-calc-inputs" style="margin-bottom:12px;">
+              <label>Chuỗi dữ liệu M(x) (bit hoặc đa thức)<input type="text" id="calc-crc-data" class="search-input lab-mono-input" value="1101011011" spellcheck="false" autocomplete="off"></label>
+              <label>Đa thức sinh G(x) (vd: 10011 hoặc x^4+x+1)<input type="text" id="calc-crc-gen" class="search-input lab-mono-input" value="10011" spellcheck="false" autocomplete="off"></label>
+            </div>
+            <div id="lab-crc-visual" style="margin-bottom:10px;"></div>
+            <div class="lab-calc-out" id="calc-crc-out"></div>
+          </section>
+
+          <section class="lab-card" data-lab-panel="huffman" hidden>
+            <div class="lab-card-head">
+              <div>
+                <h3>Cây mã hóa Huffman SVG & Hiệu suất Entropy</h3>
+                <p class="lab-sub">Tự động dựng cây nhị phân có nhãn nhánh 0/1, tần suất nút và độ dài mã trung bình.</p>
+              </div>
+              <div class="lab-presets">
+                <button type="button" class="btn btn-outline" id="lab-export-huff-svg">Tải SVG Cây Huffman</button>
+              </div>
+            </div>
+            <div class="lab-calc-inputs" style="margin-bottom:12px;">
+              <label style="grid-column: 1 / -1;">Bảng ký hiệu và tần suất (vd: A:40, B:30, C:20, D:10)
+                <input type="text" id="calc-huff-input" class="search-input lab-mono-input" value="A:40, B:30, C:20, D:10" spellcheck="false" autocomplete="off">
+              </label>
+            </div>
+            <div id="lab-huff-svg-out" class="lab-canvas-grid" style="overflow-x:auto; margin-bottom:10px;"></div>
+            <div class="lab-calc-out" id="calc-huff-out"></div>
+          </section>
+
+          <section class="lab-card" data-lab-panel="signals" hidden>
+            <div class="lab-card-head">
+              <div>
+                <h3>Mô phỏng PCM, Trễ gói tin, Khung UART, Nén RLE/LZW, Hamming & Đa phương tiện</h3>
+                <p class="lab-sub">Đối chiếu trực quan các dạng bài tập tính toán chủ đề Tín hiệu và Xử lý dữ liệu đa phương tiện.</p>
+              </div>
+            </div>
+            <div class="lab-calc-grid">
+              <div class="lab-calc-box">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                  <h4 style="margin:0;">1. Trễ truyền gói tin & Biểu đồ Không gian - Thời gian</h4>
+                  <button type="button" id="lab-pkg-anim-toggle" class="btn btn-outline" aria-pressed="false">Chạy mô phỏng</button>
+                </div>
+                <div class="lab-calc-inputs">
+                  <label>Chế độ truyền
+                    <select id="calc-pkg-mode" class="filter-select">
+                      <option value="full_duplex">Song công toàn phần (Full-duplex)</option>
+                      <option value="half_duplex">Bán song công (Half-duplex)</option>
+                      <option value="simplex">Đơn công (Simplex)</option>
+                    </select>
+                  </label>
+                  <label>Gói A -> B<input type="number" id="calc-pkg-a" value="11" min="0"></label>
+                  <label>Gói B -> A<input type="number" id="calc-pkg-b" value="8" min="0"></label>
+                  <label>Byte / gói<input type="number" id="calc-pkg-bytes" value="300" min="1"></label>
+                  <label>v_phát (b/s)<input type="number" id="calc-pkg-rate" value="33600" min="1"></label>
+                  <label>T_xl (ms/gói)<input type="number" id="calc-pkg-txl" value="2" min="0" step="0.1"></label>
+                  <label>S_AB (m)<input type="number" id="calc-pkg-dist" value="1000" min="0"></label>
+                </div>
+                <div id="calc-pkg-svg" class="lab-canvas-grid" style="overflow-x:auto; margin:8px 0;"></div>
+                <div class="lab-calc-out" id="calc-pkg-out"></div>
+              </div>
+
+              <div class="lab-calc-box">
+                <h4>2. Lấy mẫu PCM, Lượng tử hóa & Cảnh báo Aliasing</h4>
+                <div class="lab-calc-inputs">
+                  <label>f_max (kHz) tính<input type="number" id="calc-fmax" value="20" min="0" step="0.1"></label>
+                  <label>Số bit n<input type="number" id="calc-bits" value="8" min="1" max="32"></label>
+                  <label>Khoảng từ a<input type="number" id="calc-pcm-a" value="1" step="0.5"></label>
+                  <label>đến b<input type="number" id="calc-pcm-b" value="3" step="0.5"></label>
+                  <label>Bước lấy mẫu dt<input type="number" id="calc-pcm-dt" value="0.5" min="0.01" step="0.1"></label>
+                  <label>Mô phỏng f (Hz)<input type="number" id="lab-samp-f" value="2" min="0.5" max="20" step="0.5"></label>
+                  <label>Mô phỏng fs (Hz)<input type="number" id="lab-samp-fs" value="10" min="1" max="60" step="1"></label>
+                  <label>Bit lượng tử (vẽ)<input type="number" id="lab-samp-bits" value="3" min="1" max="6"></label>
+                </div>
+                <div id="lab-samp-svg" class="lab-canvas-grid" style="overflow-x:auto; margin:8px 0;"></div>
+                <div class="lab-calc-out" id="calc-pcm-out"></div>
+              </div>
+
+              <div class="lab-calc-box">
+                <h4>3. Dung lượng Âm thanh, Ảnh & Video (Bitrate / File Size)</h4>
+                <div class="lab-calc-inputs">
+                  <label>Loại phương tiện
+                    <select id="calc-media-kind" class="filter-select">
+                      <option value="audio">Âm thanh không nén</option>
+                      <option value="image">Ảnh Bitmap không nén</option>
+                      <option value="video">Video không nén</option>
+                    </select>
+                  </label>
+                  <label>fs âm thanh (kHz)<input type="number" id="calc-aud-fs" value="44.1" step="0.1"></label>
+                  <label>Bit / mẫu<input type="number" id="calc-aud-b" value="16" min="1"></label>
+                  <label>Số kênh<input type="number" id="calc-aud-ch" value="2" min="1" max="8"></label>
+                  <label>Thời lượng (s)<input type="number" id="calc-aud-sec" value="10" min="1"></label>
+                  <label>Rộng x Cao (px)<span class="lab-inline-pair"><input type="number" id="calc-img-w" value="1920" min="1"><input type="number" id="calc-img-h" value="1080" min="1"></span></label>
+                  <label>bpp / FPS (Video)<span class="lab-inline-pair"><input type="number" id="calc-img-bpp" value="24" min="1" max="48"><input type="number" id="calc-vid-fps" value="30" min="1" max="240"></span></label>
+                </div>
+                <div class="lab-calc-out" id="calc-media-out"></div>
+              </div>
+
+              <div class="lab-calc-box">
+                <h4>4. Dung lượng kênh (Nyquist & Shannon)</h4>
+                <div class="lab-calc-inputs">
+                  <label>Băng thông B (kHz)<input type="number" id="calc-ch-b" value="4" min="0.001" step="0.5"></label>
+                  <label>Số mức M (Nyquist)<input type="number" id="calc-ch-m" value="8" min="2"></label>
+                  <label>SNR (dB - Shannon)<input type="number" id="calc-ch-snr" value="30" step="1"></label>
+                </div>
+                <div class="lab-calc-out" id="calc-chan-out"></div>
+              </div>
+
+              <div class="lab-calc-box">
+                <h4>5. Khung truyền không đồng bộ (Start | Data | Parity | Stop)</h4>
+                <div class="lab-calc-inputs">
+                  <label>Data bit<input type="number" id="lab-async-data" value="8" min="5" max="16"></label>
+                  <label>Parity bit<input type="number" id="lab-async-parity" value="1" min="0" max="2"></label>
+                  <label>Stop bit<input type="number" id="lab-async-stop" value="1" min="0" max="2" step="0.5"></label>
+                  <label>Số ký tự<input type="number" id="lab-async-chars" value="100" min="1"></label>
+                  <label>Tốc độ (bps)<input type="number" id="lab-async-bps" value="9600" min="300"></label>
+                </div>
+                <div id="lab-async-svg" style="overflow-x:auto; margin:8px 0;"></div>
+              </div>
+
+              <div class="lab-calc-box">
+                <h4>6. Mã Hamming (Sửa lỗi 1 bit & Syndrome)</h4>
+                <div class="lab-calc-inputs">
+                  <label>Chuỗi bit dữ liệu<input type="text" id="lab-ham-bits" class="lab-mono-input" value="1011001" spellcheck="false" autocomplete="off"></label>
+                  <label>Vị trí lật lỗi giả lập (0 = không lỗi)<input type="number" id="lab-ham-flip" value="6" min="0" max="32"></label>
+                </div>
+                <div id="lab-ham-out" style="margin-top:8px;"></div>
+              </div>
+
+              <div class="lab-calc-box">
+                <h4>7. Nén không mất dữ liệu: RLE & LZW</h4>
+                <div class="lab-calc-inputs">
+                  <label style="grid-column: 1 / -1;">Chuỗi đầu vào<input type="text" id="lab-comp-input" class="lab-mono-input" value="AAABBBCCCCDDAAABBB" spellcheck="false" autocomplete="off"></label>
+                </div>
+                <div class="lab-calc-out" id="lab-comp-out"></div>
+              </div>
+
+              <div class="lab-calc-box">
+                <h4>8. Lấy mẫu màu (Chroma), DCT ZigZag & Đáp ứng Bộ lọc</h4>
+                <div class="lab-calc-inputs">
+                  <label>Lấy mẫu màu
+                    <select id="lab-chroma-mode" class="filter-select">
+                      <option value="4:4:4">4:4:4 (Không nén màu)</option>
+                      <option value="4:2:2">4:2:2 (Giảm ngang 50%)</option>
+                      <option value="4:2:0" selected>4:2:0 (JPEG / H.264)</option>
+                    </select>
+                  </label>
+                  <label>Hệ số lượng tử DCT<input type="number" id="lab-dct-q" value="50" min="1" max="100"></label>
+                  <label>Loại bộ lọc
+                    <select id="lab-filter-type" class="filter-select">
+                      <option value="lowpass">Thông thấp (Low-pass)</option>
+                      <option value="highpass">Thông cao (High-pass)</option>
+                      <option value="bandpass">Thông dải (Band-pass)</option>
+                    </select>
+                  </label>
+                  <label>Tần số cắt (Hz)<input type="number" id="lab-filter-fc" value="3400" min="100" step="100"></label>
+                </div>
+                <div id="lab-media-vis-out" style="display:grid; gap:10px; margin-top:8px; overflow-x:auto;"></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="lab-card" data-lab-panel="formulas" hidden>
+            <div class="lab-card-head">
+              <div>
+                <h3>20 Thẻ Công thức Ôn nhanh & Bộ Sinh Bài tập Tự luyện</h3>
+                <p class="lab-sub">Tra cứu nhanh công thức kèm đơn vị chuẩn và tự luyện sinh bài tập ngẫu nhiên có lời giải từng bước.</p>
+              </div>
+              <div class="lab-presets">
+                <select id="lab-gen-kind" class="filter-select" aria-label="Chọn dạng bài tập sinh tự động">
+                  <option value="pcm">Lấy mẫu PCM & Dung lượng</option>
+                  <option value="hamming">Mã sửa lỗi Hamming</option>
+                  <option value="async">Khung truyền không đồng bộ</option>
+                  <option value="packet">Trễ truyền gói tin</option>
+                  <option value="nyquist">Nyquist & Shannon</option>
+                  <option value="crc">Chia đa thức CRC</option>
+                </select>
+                <button type="button" class="btn btn-primary" id="lab-gen-btn">Sinh bài tập mới</button>
+              </div>
+            </div>
+            <div id="lab-gen-box" class="qm-note-box" style="margin-bottom:14px;"></div>
+            <div style="margin-bottom:10px;">
+              <input type="search" id="lab-formula-search" class="search-input" placeholder="Lọc nhanh 20 thẻ công thức (vd: Nyquist, CRC, Huffman, SQNR, Hamming)...">
+            </div>
+            <div id="lab-formula-grid" class="lab-calc-grid"></div>
+          </section>
+        </div>
+        <div id="docs-viewer-body" class="docs-viewer-body">
+          <div class="bank-empty">
+            <h3>Chưa chọn tệp giáo trình</h3>
+            <p>Chọn một bài giảng ở danh sách bên trái hoặc tải thêm tệp PDF/TXT lên hệ thống.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- View 5: 3-Topic Practice Runner & 3-Screen Live Monitor -->
+    <section id="runner-section" class="runner-section hidden" aria-label="Trình chạy và Giám sát 3 Topic Live">
+      <div class="qm-runner-head-card">
+        <div class="qm-runner-head-top">
+          <div class="qm-runner-title-group">
+            <div class="qm-runner-title-row">
+              <h2>Trình chạy luyện tập 3 Topic &amp; Giám sát Live</h2>
+              <span id="runner-conn-pill" class="qm-runner-conn-pill is-checking" role="status">Đang kiểm tra kết nối Extension...</span>
+            </div>
+            <p class="qm-runner-sub">Quy trình an toàn 3 tab song song: Mở đề -&gt; Tiếp tục luyện tập -&gt; Điền cả bài theo Kho -&gt; Dừng chờ bạn xem &amp; bấm Nộp bài thủ công -&gt; Tự ghi nhận điểm, chốt 100% đáp án &amp; quay vòng lượt mới.</p>
+          </div>
+          <div class="qm-runner-primary-actions">
+            <button type="button" id="runner-start-all" class="btn btn-primary">Bắt đầu chạy 3 Topic</button>
+            <button type="button" id="runner-fill-all" class="btn btn-outline" title="Gửi lệnh Điền cả bài theo Kho tới cả 3 tab đang mở">Điền lại cả 3 tab</button>
+            <button type="button" id="runner-tile-windows" class="btn btn-outline" title="Xếp 3 cửa sổ Chrome của 3 topic song song trên màn hình">Xếp 3 cửa sổ song song</button>
+            <button type="button" id="runner-stop-all" class="btn btn-danger">Dừng tất cả</button>
+          </div>
+        </div>
+
+        <div class="qm-runner-settings-bar">
+          <label class="qm-runner-ctrl">
+            <span>Máy chủ LMS</span>
+            <select id="runner-host-select" class="filter-select" aria-label="Chọn máy chủ LMS">
+              <option value="learning2ne1.com">Trang chính (learning2ne1.com)</option>
+              <option value="test.learning2ne1.com">Trang test (test.learning2ne1.com)</option>
+            </select>
+          </label>
+          <label class="qm-runner-ctrl qm-runner-check qm-runner-autosubmit-pill" id="runner-autosubmit-wrap" title="Mặc định TẮT. Khi bật, sau khi Điền cả bài theo Kho xong trên trang luyện tập luyentap.php sẽ tự chờ vài giây rồi bấm Nộp bài và tự quay vòng sang lượt mới">
+            <input type="checkbox" id="runner-auto-submit">
+            <span>Tự động nộp bài</span>
+          </label>
+          <label class="qm-runner-ctrl" title="Thời gian chờ sau khi điền xong trước khi tự bấm Nộp bài (tối thiểu 2 giây)">
+            <span>Chờ nộp</span>
+            <input type="number" id="runner-submit-delay" class="qm-runner-num" min="2" max="30" value="3">
+            <span>giây</span>
+          </label>
+          <label class="qm-runner-ctrl qm-runner-check" title="Sau khi nộp bài và trang kết quả được ghi nhận, tự bấm Tiếp tục luyện tập để sang lượt tiếp theo">
+            <input type="checkbox" id="runner-auto-advance" checked>
+            <span>Tự quay vòng sau khi nộp bài</span>
+          </label>
+          <label class="qm-runner-ctrl" title="Thời gian chờ lịch sự trước khi bấm Tiếp tục luyện tập">
+            <span>Chờ chuyển lượt</span>
+            <input type="number" id="runner-delay-sec" class="qm-runner-num" min="1" max="30" value="3">
+            <span>giây</span>
+          </label>
+          <label class="qm-runner-ctrl qm-runner-check" title="Mặc định TẮT: hệ thống cứ chạy liên tục cho đến khi learning2ne1.com thực sự báo khóa. Bật ô này nếu muốn tự dừng sớm khi >= 2/3 lượt <80% trong 12 giờ qua.">
+            <input type="checkbox" id="runner-guard-lockout">
+            <span>Dừng sớm khi &gt;= 2/3 lượt &lt;80%</span>
+          </label>
+          <label class="qm-runner-ctrl qm-runner-check" title="Tự động dừng một chủ đề khi toàn bộ câu hỏi trong chủ đề đó đã được chốt">
+            <input type="checkbox" id="runner-pause-100" checked>
+            <span>Tự dừng khi chốt 100%</span>
+          </label>
+          <button type="button" id="runner-reset-stats" class="btn btn-outline qm-runner-btn-sm" title="Xóa bộ đếm lượt &amp; nhật ký phiên chạy hiện tại (không xóa dữ liệu Kho)">Xóa log phiên</button>
+        </div>
+
+        <div id="runner-ext-notice" class="qm-runner-notice" hidden role="status">
+          <div class="qm-runner-notice-row">
+            <span><strong>Chế độ Web trực tiếp trên Vercel:</strong> Bạn vẫn có thể bấm <em>Bắt đầu chạy 3 Topic</em>, <em>Xếp 3 cửa sổ song song</em> để mở thẳng 3 tab learning2ne1.com và tra đáp án nhanh ngay trên 3 cột. Nếu đã cài <strong>QuizMaster Extension v3.4.3</strong>, hãy bấm <em>Kết nối lại Extension</em> (hoặc tải lại trang) để bật tự động <em>Tiếp tục luyện tập -&gt; Điền cả bài theo Kho</em> &amp; gương 10 câu live.</span>
+            <button type="button" id="runner-reconnect-bridge" class="btn btn-outline qm-runner-btn-sm">Kết nối lại Extension</button>
+          </div>
+        </div>
+
+        <div id="runner-feedback-bar" class="qm-runner-feedback" hidden role="alert" aria-live="polite">
+          <span id="runner-feedback-text"></span>
+          <button type="button" id="runner-reload-ext" class="btn btn-primary qm-runner-btn-sm" hidden>Nạp lại Extension ngay</button>
+        </div>
+
+        <div id="runner-kpi-strip" class="qm-runner-kpi-strip" aria-live="polite">
+          <div class="qm-runner-kpi"><span class="qm-runner-kpi-lbl">Tab đang mở</span><strong class="qm-runner-kpi-val" id="runner-kpi-tabs">0/3</strong></div>
+          <div class="qm-runner-kpi"><span class="qm-runner-kpi-lbl">Sẵn sàng nộp bài</span><strong class="qm-runner-kpi-val is-ready" id="runner-kpi-ready">0</strong></div>
+          <div class="qm-runner-kpi"><span class="qm-runner-kpi-lbl">Lượt đã nộp phiên này</span><strong class="qm-runner-kpi-val" id="runner-kpi-rounds">0</strong></div>
+          <div class="qm-runner-kpi"><span class="qm-runner-kpi-lbl">Câu mới chốt tự động</span><strong class="qm-runner-kpi-val is-ok" id="runner-kpi-locked">+0</strong></div>
+          <div class="qm-runner-kpi"><span class="qm-runner-kpi-lbl">Tổng tiến độ 3 Topic</span><strong class="qm-runner-kpi-val" id="runner-kpi-cov">0/417 (0%)</strong></div>
+        </div>
+      </div>
+
+      <div id="runner-screens-grid" class="qm-runner-grid" aria-live="polite"></div>
+    </section>
+  </main>
+
+  <!-- Mobile Bottom Navigation (<640px) -->
+  <nav class="qm-mobile-bottom-nav" id="mobile-bottom-nav" aria-label="Điều hướng di động">
+    <button type="button" data-mobile-mode="raw" class="active"><span>Kho</span></button>
+    <button type="button" data-mobile-mode="runner"><span>3 Topic</span></button>
+    <button type="button" data-mobile-mode="docs"><span>Giáo trình</span></button>
+    <button type="button" data-mobile-mode="practice"><span>Luyện tập</span></button>
+    <button type="button" data-mobile-mode="exam"><span>Thi thử</span></button>
+  </nav>
+
+  <!-- Global Drag-and-Drop Importer Overlay -->
+  <div class="qm-drop-overlay" id="global-drop-overlay" hidden>
+    <div class="qm-drop-box">
+      <h3>Thả tệp vào đây để nhập vào QuizMaster</h3>
+      <p>Hỗ trợ ngân hàng câu hỏi (.json, .xlsx, .md), bản vá nhóm (.qmpatch.json) và giáo trình (.pdf, .txt, .md)</p>
+    </div>
+  </div>
+
+  <!-- Docs Selection Quick Search Popover -->
+  <button type="button" id="docs-sel-popover" class="btn btn-primary" hidden style="position:fixed; z-index:1600;">Tìm trong Kho câu hỏi</button>
+
+  <script src="syllabus_data.js"></script>
+  <script src="default_bank.js"></script>
+  <script src="config.js"></script>
+  <script src="quiz-core.js"></script>
+  <script src="db.js"></script>
+  <script src="qr-svg.js"></script>
+  <script src="verifier.js"></script>
+  <script src="lab-visuals.js"></script>
+  <script src="ai.js"></script>
+  <script src="template.js"></script>
+  <script src="sync.js"></script>
+  <script src="xlsx.js"></script>
+  <script src="ui-pro.js"></script>
+  <script src="ui-study.js"></script>
+  <script src="runner-core.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

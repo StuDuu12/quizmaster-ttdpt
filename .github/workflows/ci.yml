@@ -1,0 +1,74 @@
+name: QuizMaster CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python test dependencies
+        run: python -m pip install --upgrade pip requests beautifulsoup4
+
+      - name: Sync shared assets and stub config.js
+        run: python sync_assets.py
+
+      - name: Validate JS syntax (node --check)
+        run: |
+          set -e
+          for f in extension/*.js app.js sw.js; do
+            if [ -f "$f" ]; then
+              echo "Checking $f"
+              node --check "$f"
+            fi
+          done
+
+      - name: Validate JSON manifests
+        run: |
+          python -c "import json; json.load(open('extension/manifest.json', encoding='utf-8')); json.load(open('pwa-manifest.json', encoding='utf-8')); print('Manifests valid')"
+
+      - name: Run all Node unit and E2E tests
+        run: node --test --test-concurrency=2 tests/*.test.js
+
+      - name: Compile Python scripts
+        run: python -m py_compile sync_assets.py build_web.py build_release.py polite_scan.py collector_cli.py auto_farm.py safe_continuous_harvest.py
+
+      - name: Run Python unit tests
+        run: python -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Secret leak check
+        run: |
+          python -c "
+          import re, sys
+          from pathlib import Path
+          pats = [
+              re.compile(r'sk-ant-[A-Za-z0-9_-]{10,}'),
+              re.compile(r'AIza[0-9A-Za-z_-]{20,}'),
+              re.compile(r'sb_secret_[A-Za-z0-9_-]+'),
+          ]
+          targets = list(Path('extension').rglob('*')) + [Path('index.html'), Path('app.js'), Path('sw.js'), Path('pwa-manifest.json')]
+          for p in targets:
+              if not p.is_file() or p.suffix.lower() in {'.png', '.jpg', '.jpeg', '.pdf', '.xlsx', '.zip'}:
+                  continue
+              txt = p.read_text(encoding='utf-8', errors='ignore')
+              for pat in pats:
+                  if pat.search(txt):
+                      sys.exit(f'Secret pattern matched in {p}')
+          print('No secrets found in shipped files.')
+          "

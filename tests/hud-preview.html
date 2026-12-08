@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HUD preview</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="../extension/content.css">
+</head>
+<body>
+<!-- Xem thử bảng đối chiếu trên đề mẫu (inspection/quiz.html) với chrome API giả lập; không gọi website thật. -->
+<script>
+(async () => {
+  const html = await (await fetch('../inspection/quiz.html')).text();
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  doc.querySelectorAll('script').forEach(s => s.remove());
+  document.body.insertAdjacentHTML('beforeend', doc.body.innerHTML);
+  const host = location.hostname;
+  const store = {
+    quizmaster_ai_answers: {
+      [`site:${host}:id:1590`]: { value: { blanks: ['CD-ROM'] }, by: 'user', locked: true, at: new Date().toISOString() },
+      [`site:${host}:id:8890`]: { value: { choices: [] }, by: 'gemini', model: 'gemini-2.5-flash', locked: false, at: new Date().toISOString() }
+    }
+  };
+  const listeners = [];
+  window.chrome = {
+    storage: { local: { get: async keys => Object.fromEntries([].concat(keys).map(k => [k, store[k]])), set: async obj => Object.assign(store, obj) }, onChanged: { addListener: fn => listeners.push(fn) } },
+    runtime: { id: 'preview', sendMessage: async () => ({ ok: true, bank: {}, added: 0, total: 0 }), onMessage: { addListener() {} }, getURL: p => '../' + p }
+  };
+  // Đáp án tạm cho câu 8890 = phương án đầu tiên trong đề.
+  for (const src of ['../extension/quiz-core.js', '../extension/scan-policy.js', '../extension/ai.js', '../extension/collector.js']) await new Promise(r => { const s = document.createElement('script'); s.src = src; s.onload = r; document.head.appendChild(s); });
+  const q8890 = QuizCore.extractQuiz(document, location.href).find(q => q.questionId === '8890');
+  if (q8890) store.quizmaster_ai_answers[`site:${host}:id:8890`].value.choices = [q8890.options[0]];
+  await new Promise(r => { const s = document.createElement('script'); s.src = '../extension/content.js'; s.onload = r; document.head.appendChild(s); });
+  window.PREVIEW_READY = true;
+})();
+</script>
+</body>
+</html>

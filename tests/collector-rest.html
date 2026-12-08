@@ -1,0 +1,58 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><link rel="icon" href="data:,"><link rel="stylesheet" href="../extension/content.css"><title>Cycle rest controls checks</title><main></main><pre id="report">Running…</pre>
+<script src="../quiz-core.js"></script><script src="../extension/scan-policy.js"></script><script src="../extension/collector.js"></script>
+<script>
+(async()=>{
+ const failures=[],check=(ok,message)=>{if(!ok)failures.push(message);};
+ const originalFetch=window.fetch.bind(window), quiz=await(await originalFetch('./fixtures/quiz.html')).text();
+ for(const key of ['quizmaster_scan','quizmaster_raw_bank','quizmaster_rest_'+location.hostname])localStorage.removeItem(key);
+ history.replaceState(null,'','/view/chude_8.html');
+ window.chrome={storage:{local:{set:async()=>{}}}};
+ sessionStorage.setItem('qm_last_practice_url',location.origin+'/view/luyentap.php?id_khoa_hoc=8&id_learning_bit_khoa_hoc=31');
+ let time=Date.now(),onSleep=null,bank={},calls=0,firstRequest=null;
+ const make=()=>QuizCollector.create({getBank:()=>bank,saveBank:async b=>{bank=b;},toast:()=>{},clock:{now:()=>time,sleep:async ms=>{time+=ms;if(onSleep)await onSleep();}}});
+ let collector=make();await collector.init();
+ const el=id=>document.getElementById(id);
+ el('qm-all-bits').checked=false;el('qm-continuous').checked=true;el('qm-cycle-rest').value='2';
+ window.fetch=async url=>{calls++;firstRequest??=time;return{ok:true,status:200,url:String(url),text:async()=>quiz};};
+ let adjusted=false;
+ onSleep=async()=>{
+  const state=JSON.parse(localStorage.getItem('quizmaster_scan')||'{}');
+  if(state.wakeKind!=='cycle'||adjusted)return;
+  adjusted=true;
+  check(el('qm-rest-status').textContent.includes('Nghỉ giữa chu kỳ'),'active cycle wait has an explicit reason');
+  el('qm-cycle-rest').value='1';el('qm-apply-rest').click();await Promise.resolve();await Promise.resolve();
+  const shorter=JSON.parse(localStorage.getItem('quizmaster_scan'));
+  check(shorter.wakeAt===shorter.wakeStartedAt+60000,'Apply shortens the live cycle wait using its original start');
+  el('qm-continuous').checked=false;el('qm-apply-rest').click();await Promise.resolve();await Promise.resolve();
+ };
+ const idle=async()=>{for(let i=0;i<400&&el('qm-start-raw').disabled;i++)await new Promise(r=>setTimeout(r,5));check(!el('qm-start-raw').disabled,'scanner returns to idle');};
+ el('qm-start-raw').click();await idle();
+ check(adjusted&&calls===1,'disabling cycles during a rest ends the session without fetching another quiz');
+ let seed=JSON.parse(localStorage.getItem('quizmaster_scan'));
+ for(const kind of ['request','legacy']){
+  const until=time+120000;
+  const saved={...seed,wakeAt:until,wakeStartedAt:time,wakeKind:kind,wakeReason:kind==='legacy'?'Nghỉ từ phiên bản cũ':'Chờ máy chủ 429',blockedUntil:until,status:'stopped'};
+  localStorage.setItem('quizmaster_scan',JSON.stringify(saved));firstRequest=null;
+  let tried=false;
+  onSleep=async()=>{
+   if(tried)return;tried=true;
+   el('qm-cycle-rest').value='1';el('qm-continuous').checked=false;el('qm-apply-rest').click();await Promise.resolve();await Promise.resolve();
+   check(JSON.parse(localStorage.getItem('quizmaster_scan')).wakeAt===until,'Apply cannot shorten '+kind+' waits');
+  };
+  el('qm-start-raw').click();await idle();
+  check(tried&&firstRequest>=until,'request cannot start before preserved '+kind+' cooldown');
+ }
+ onSleep=null;
+ const oldCycle={...seed,wakeAt:time+600000,wakeKind:undefined,wakeReason:undefined,wakeStartedAt:undefined,phase:'Đã hết chu kỳ; nghỉ 15 phút trước khi kiểm tra lại',blockedUntil:0,lastResponse:time-30000,targetIndex:0,settings:{...seed.settings,continuous:true,cycleRestMs:undefined}};
+ localStorage.setItem('quizmaster_scan',JSON.stringify(oldCycle));
+ el('qm-continuous').checked=false;
+ const beforeLegacyResume=calls;
+ el('qm-resume-scan').click();await idle();
+ check(calls===beforeLegacyResume&&JSON.parse(localStorage.getItem('quizmaster_scan')).targetIndex===seed.urls.length,'resuming an old explicit cycle phase allows disabling the rest without another request');
+ onSleep=null;
+ el('qm-cycle-rest').value='3';el('qm-continuous').checked=false;el('qm-apply-rest').click();await Promise.resolve();
+ el('qm-collector-banner').remove();collector=make();await collector.init();
+ check(el('qm-cycle-rest').value==='3'&&!el('qm-continuous').checked,'saved rest preferences are restored on reopening the controls');
+ window.fetch=originalFetch;window.TEST_RESULT={passed:!failures.length,failures,calls};el('report').textContent=JSON.stringify(window.TEST_RESULT,null,2);
+})().catch(error=>{window.TEST_RESULT={passed:false,error:String(error),stack:error.stack};document.getElementById('report').textContent=JSON.stringify(window.TEST_RESULT);});
+</script></html>

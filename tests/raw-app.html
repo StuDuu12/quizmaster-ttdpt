@@ -1,0 +1,117 @@
+<!doctype html><meta charset="utf-8"><title>Raw bank UI checks</title>
+<pre id="report">Running…</pre><iframe id="app" style="width:100%;height:900px;border:0"></iframe>
+<script src="../quiz-core.js"></script>
+<script>
+(async () => {
+  const failures = [], check = (ok, message) => { if (!ok) failures.push(message); };
+  const html = await (await fetch('../index.html')).text();
+  const quiz = new DOMParser().parseFromString(await (await fetch('./fixtures/quiz.html')).text(), 'text/html');
+  const rows = QuizCore.extractQuiz(quiz, 'https://learning2ne1.com/view/luyentap.php');
+  rows.push({ questionId:'legacy-steps', type:'sequences', question:'Legacy steps fixture', answer:'', sequenceItems:[], steps:['Step one','Step two'] });
+  rows.push({...rows[0], sourceUrl:'https://test.learning2ne1.com/view/show_score_lt.html',answer:'Verified answer',answerStatus:'verified'});
+  rows.push({questionId:'partial-answer',question:'Partial fixture',type:'sequences',sourceUrl:'https://test.learning2ne1.com/view/show_score_lt.html',answer:'One step',answerStatus:'partial'});
+  const mock = `<base href="${new URL('../', location.href)}"><script>
+    const values = new Map();
+    Object.defineProperty(window, 'localStorage', { value: { getItem:k=>values.get(k)||null, setItem:(k,v)=>values.set(k,String(v)), removeItem:k=>values.delete(k) } });
+    window.fetch = async url => new Response(JSON.stringify(String(url).includes('raw_question_bank') ? [] : ${JSON.stringify(rows)}));
+    window.alert = () => {}; window.confirm = () => true; window.prompt = () => 'xoa';
+    window.chrome = {storage:{local:{get:(keys,callback)=>callback({})},onChanged:{addListener:fn=>window.storageChanged=fn}}};
+    window.FileReader = class { readAsText(file) { window.pendingImport = () => this.onload({target:{result:file.content}}); } };
+  <\/script>`;
+  const frame = document.getElementById('app');
+  frame.srcdoc = html.replace('<head>', '<head>' + mock);
+  await new Promise(resolve => frame.onload = resolve);
+  const win = frame.contentWindow, doc = frame.contentDocument;
+  for (let n=0;n<100 && !doc.querySelector('#header-raw-count')?.textContent?.match(/13/);n++) await new Promise(r=>setTimeout(r,20));
+  const cards = () => [...doc.querySelectorAll('.kho-card')];
+  const count = value => Number(doc.querySelector(`#kho-status-list [data-value="${value}"] .kho-count`).textContent);
+  check(!doc.querySelector('#btn-mode-bank'), 'the separate answered tab is gone');
+  check(doc.querySelector('#header-raw-count').textContent === '13', 'Kho counts raw and answered questions together');
+  check(cards().length === 13, 'Kho lists every question, answered or not');
+  check(doc.querySelectorAll('.raw-options label').length === rows.reduce((n,q)=>n+(q.options?.length||0),0), 'all multiple-choice options are visible');
+  check(doc.querySelectorAll('.raw-source-columns').length === 3, 'matching columns visible');
+  check(doc.querySelector('.bank-items-grid').textContent.includes('Step two'), 'legacy sequence fallback is visible');
+  check(count('locked') === 1 && count('draft') === 0 && count('none') === 12, 'verified server answers count as locked; partial ones still need an answer');
+  const incompleteItem = doc.querySelector('#kho-status-list [data-value="incomplete"]');
+  check(!!incompleteItem && Number(incompleteItem.querySelector('.kho-count').textContent) >= 1, 'questions without columns/options/steps get their own filter');
+  incompleteItem.click();
+  check(cards().length >= 1 && cards().every(c => c.querySelector('.kho-missing')), 'the incomplete filter lists cards with a clear missing-data notice instead of empty columns');
+  doc.querySelector('#kho-status-list [data-value="all"]').click();
+  doc.querySelector('#kho-status-list [data-value="locked"]').click();
+  check(cards().length === 1 && cards()[0].classList.contains('state-locked') && cards()[0].querySelector('[data-unlock]'), 'locked filter shows the server answer with an unlock button');
+  doc.querySelector('#kho-status-list [data-value="none"]').click();
+  // Chốt rồi bỏ chốt một câu trắc nghiệm.
+  const ed = cards().map(c => c.querySelector('.ai-editor[data-type="multiplechoice"]')).find(Boolean), key = ed.dataset.key;
+  ed.querySelector('input[data-choice]').click();
+  const drafts = () => JSON.parse(win.localStorage.getItem('quizmaster_ai_answers') || '{}');
+  check(drafts()[key]?.locked === false && drafts()[key].value.choices.length === 1, 'editing saves an unlocked draft');
+  doc.querySelector('#kho-status-list [data-value="all"]').click();
+  doc.querySelector(`.ai-editor[data-key="${CSS.escape(key)}"] [data-lock]`).click();
+  await new Promise(r=>setTimeout(r,10));
+  const lockedEd = doc.querySelector(`.ai-editor[data-key="${CSS.escape(key)}"]`);
+  check(drafts()[key].locked === true && [...lockedEd.querySelectorAll('input')].every(i => i.disabled), 'locking disables editing');
+  const before = JSON.stringify(drafts()[key].value);
+  lockedEd.querySelectorAll('input[data-choice]')[1].dispatchEvent(new Event('change', { bubbles: true }));
+  check(JSON.stringify(drafts()[key].value) === before, 'a locked answer ignores edits');
+  lockedEd.querySelector('[data-unlock]').click();
+  await new Promise(r=>setTimeout(r,10));
+  check(drafts()[key].locked === false && !doc.querySelector(`.ai-editor[data-key="${CSS.escape(key)}"] input`).disabled, 'unlocking makes it editable again');
+  const sourceFilter = doc.querySelector('#bank-source-filter');
+  sourceFilter.value='real'; sourceFilter.dispatchEvent(new Event('change'));
+  check(cards().length === 10, 'real source filter keeps the main-site questions');
+  sourceFilter.value='all'; sourceFilter.dispatchEvent(new Event('change'));
+  // Xóa từng câu, xóa hàng loạt và khôi phục.
+  // Không xóa câu 'Step two' (dùng ở kiểm tra tìm kiếm phía sau) để kết quả không phụ thuộc thứ tự thẻ.
+  const spare = () => cards().filter(c => !c.textContent.includes('Step two'));
+  const total0 = cards().length, firstKey = spare()[0].dataset.key;
+  spare()[0].querySelector('[data-delete]').click();
+  await new Promise(r=>setTimeout(r,20));
+  check(cards().length === total0 - 1 && !cards().some(c => c.dataset.key === firstKey), 'deleting a card removes it from the Kho');
+  check(doc.querySelector('#header-raw-count').textContent === String(total0 - 1), 'the deleted question is no longer counted');
+  check(JSON.parse(win.localStorage.getItem('quizmaster_deleted_app'))[firstKey]?.deleted === true, 'the deletion is recorded');
+  spare().slice(0, 2).forEach(c => c.querySelector('[data-select]').click());
+  check(!doc.querySelector('#kho-bulk').hidden && doc.querySelector('#kho-sel-count').textContent === '2', 'selecting cards shows the bulk bar');
+  doc.querySelector('#kho-del-selected').click();
+  await new Promise(r=>setTimeout(r,20));
+  check(cards().length === total0 - 3, 'bulk delete removes every selected card');
+  doc.querySelector('#kho-status-list [data-value="deleted"]').click();
+  check(cards().length === 3 && cards().every(c => c.classList.contains('state-deleted') && c.querySelector('[data-restore]')), 'the Đã xóa view lists deleted cards with a restore button');
+  cards()[0].querySelector('[data-restore]').click();
+  await new Promise(r=>setTimeout(r,20));
+  doc.querySelector('#kho-status-list [data-value="all"]').click();
+  check(cards().length === total0 - 2, 'restoring brings the card back');
+  doc.querySelector('#kho-select-all').click();
+  check(doc.querySelector('#kho-sel-count').textContent === String(cards().length), 'select all picks every filtered card');
+  doc.querySelector('#kho-sel-clear').click();
+  const beforeLive = Number(doc.querySelector('#header-raw-count').textContent);
+  win.storageChanged({quizmaster_raw_bank:{newValue:[{questionId:'raw-live',question:'Live incoming raw',type:'fill',sourceUrl:'https://learning2ne1.com/view/luyentap.php',answer:''}]}},'local');
+  check(Number(doc.querySelector('#header-raw-count').textContent) === beforeLive + 1, 'raw storage updates refresh the Kho');
+  const input = doc.querySelector('#bank-file-input');
+  Object.defineProperty(input, 'files', { value: [{ content: JSON.stringify([{ questionId:'raw-import-only', type:'fill', question:'Raw import fixture', answer:'hidden correct' }]) }], configurable:true });
+  input.dispatchEvent(new Event('change'));
+  win.pendingImport();
+  await new Promise(r=>setTimeout(r,10));
+  const raw = JSON.parse(win.localStorage.getItem('quizmaster_raw_bank_app'));
+  check(raw.some(q=>q.questionId==='raw-import-only' && q.answer===''), 'JSON import into the Kho strips the answer key');
+  const search = doc.querySelector('#bank-search-box'); search.value='Step two'; search.dispatchEvent(new Event('input'));
+  check(cards().length === 1, 'search includes sequence steps');
+  // Hiện/Ẩn mã nhóm.
+  const eye = doc.querySelector('#sync-eye'), codeInput = doc.querySelector('#sync-group');
+  check(!codeInput.classList.contains('revealed') && eye.textContent === 'Hiện', 'the group code starts hidden');
+  eye.click();
+  check(codeInput.classList.contains('revealed') && eye.textContent === 'Ẩn' && eye.getAttribute('aria-pressed') === 'true', 'the eye button reveals the group code');
+  eye.click();
+  check(!codeInput.classList.contains('revealed') && eye.textContent === 'Hiện', 'and hides it again');
+  // Xóa sạch dữ liệu trên máy này (đặt cuối vì làm trống Kho).
+  win.localStorage.setItem('quizmaster_sync', JSON.stringify({ enabled: true, url: 'https://abc.supabase.co', anonKey: 'k', group: 'nhom-test-0001' }));
+  doc.querySelector('#kho-reset').click();
+  await new Promise(r=>setTimeout(r,50));
+  check(cards().length === 0 && doc.querySelector('#header-raw-count').textContent === '0', 'reset empties the Kho on this machine');
+  check(!win.localStorage.getItem('quizmaster_raw_bank_app') && !win.localStorage.getItem('quizmaster_deleted_app'), 'reset clears stored banks and deletion marks');
+  check(Number(win.localStorage.getItem('quizmaster_epoch')) > 0, 'reset leaves a marker so other open tabs drop their stale data');
+  const keptSync = JSON.parse(win.localStorage.getItem('quizmaster_sync'));
+  check(keptSync.enabled === false && keptSync.group === 'nhom-test-0001', 'reset turns sync off but keeps the group code');
+  window.TEST_RESULT = {passed: !failures.length, failures};
+  document.querySelector('#report').textContent=JSON.stringify(window.TEST_RESULT,null,2);
+})().catch(error => {window.TEST_RESULT={passed:false,error:String(error),stack:error.stack};document.querySelector('#report').textContent=JSON.stringify(window.TEST_RESULT);});
+</script>

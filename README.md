@@ -1,0 +1,39 @@
+# QuizMaster (`v3.4.7`)
+
+Chrome Extension (Manifest V3) + Web/PWA quản lý Kho câu hỏi, ôn tập, phòng Lab mô phỏng và trình chạy luyện tập 3 chủ đề cho học phần **Truyền thông đa phương tiện** (HNUE).
+
+## Tính năng chính
+- **Kho câu hỏi & Ôn tập (Web/PWA + Extension Side Panel):** Hỗ trợ đủ 4 dạng câu hỏi (Trắc nghiệm 1/nhiều đáp án, Nối cột A-B, Sắp xếp, Điền từ), tìm kiếm tức thì `Ctrl + F`, chế độ Rà soát tập trung, Flashcard, Luyện tập và Thi thử.
+- **Suy luận Đúng/Sai toán học từ điểm `%` (`extension/verifier.js`):** Lan truyền ràng buộc theo sóng đồng thời, bộ giải SAT/ILP, tự động chốt câu chứng minh 100% đúng và **bỏ chốt ngay lập tức** mọi đáp án bị chứng minh sai hoặc mâu thuẫn giữa các lượt nộp bài.
+- **Trình chạy luyện tập 3 Topic & Giám sát 3 màn hình (`extension/runner-core.js`):** Chạy và theo dõi song song 3 chủ đề trên Chrome Extension lẫn Web Vercel, hỗ trợ xếp 3 cửa sổ song song, tùy chọn bật/tắt tự động nộp bài và phát hiện khóa thật từ hệ thống LMS.
+- **Đồng bộ nhóm qua Supabase (`extension/sync.js`):** Đồng bộ câu hỏi, đáp án, ghi chú, lượt điểm `%` qua Realtime WebSocket & mã mời TOTP QR 40 giây.
+- **Phòng Lab Đa phương tiện (`extension/lab-visuals.js`):** Mô phỏng tương tác Mã đường (NRZ, Manchester, AMI, HDB3...), Cây Huffman, CRC, PCM/Nyquist, Hamming và LZW.
+
+## Cài đặt & Chạy cục bộ
+
+### 1. Cấu hình đồng bộ nhóm (tuỳ chọn)
+Sao chép `web_config.example.json` thành `web_config.json`, điền Project URL, khóa publishable Supabase và mã nhóm của bạn (xem `SUPABASE_SETUP.sql` và `HUONG_DAN_WEB.md`):
+
+```bash
+python build_web.py
+```
+
+### 2. Nạp Chrome Extension (Load unpacked)
+1. Chạy `python sync_assets.py` (tạo sẵn `extension/config.js` trống nếu chưa dùng Supabase).
+2. Mở `chrome://extensions`, bật **Developer mode**, chọn **Load unpacked** và trỏ vào thư mục `extension/`.
+
+### 3. Đóng gói bản phát hành & Chạy kiểm thử
+```bash
+# Kiểm thử Node (unit + E2E) và Python
+node --test --test-concurrency=2 tests/*.test.js
+python -m unittest discover -s tests -p "test_*.py"
+
+# Đồng bộ, kiểm tra cú pháp và đóng gói 1 file ZIP Extension + thư mục site/ deploy Vercel
+python build_release.py
+```
+
+## Cấu trúc thư mục
+- `extension/` — Mã nguồn chính Chrome Extension MV3 và các module dùng chung (`quiz-core.js`, `verifier.js`, `sync.js`, `ai.js`, `runner-core.js`, `ui-pro.js`, `ui-study.js`, `lab-visuals.js`, `background.js`, `content.js`, `web-bridge.js`, `popup.*`).
+- `index.html`, `app.js`, `style.css`, `sw.js` — Ứng dụng Web/PWA Kho câu hỏi & Phòng Lab.
+- `tests/` — Bộ kiểm thử tự động Node.js & Python (`239` tests).
+- `sync_assets.py`, `build_web.py`, `build_release.py` — Script đồng bộ tài nguyên, tạo bản web tĩnh `site/` và đóng gói Extension ZIP.

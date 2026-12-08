@@ -1,0 +1,57 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><link rel="icon" href="data:,"><link rel="stylesheet" href="../extension/content.css"><title>Collector progress checks</title><body><main></main><pre id="report">Running…</pre>
+<script src="../quiz-core.js"></script><script src="../extension/scan-policy.js"></script><script src="../extension/collector.js"></script>
+<script>
+(async () => {
+  const failures = [], check = (ok, message) => { if (!ok) failures.push(message); };
+  const originalFetch = window.fetch.bind(window);
+  const quiz = await (await originalFetch('./fixtures/quiz.html')).text();
+  localStorage.removeItem('quizmaster_scan'); localStorage.removeItem('quizmaster_raw_bank');
+  history.replaceState(null,'','/view/chude_8.html');
+  window.chrome = {storage:{local:{set:async()=>{}}}};
+  sessionStorage.setItem('qm_last_practice_url',location.origin+'/view/luyentap.php?id_khoa_hoc=8&id_learning_bit_khoa_hoc=31');
+  let bank={}, time=Date.now(), retryObserved=false, calls=0, listCalls=0;
+  const collector = QuizCollector.create({getBank:()=>bank,saveBank:async data=>{bank=data;},toast:()=>{},clock:{
+    now:()=>time, operationTimeoutMs:20, sleep:async ms=>{
+      time+=ms;
+      const saved=JSON.parse(localStorage.getItem('quizmaster_scan')||'{}');
+      if(document.querySelector('#qm-scan-progress')?.textContent.includes('503') && saved.rounds===0) {
+        retryObserved = document.querySelector('#qm-scan-log').textContent.includes('HTTP 503') && document.querySelector('#qm-scan-metrics').textContent.includes('2 yêu cầu');
+      }
+    }
+  }});
+  await collector.init();
+  document.querySelector('#qm-continuous').checked=false;
+  const links='<a href="luyentap.php?id_khoa_hoc=8&id_learning_bit_khoa_hoc=31">One</a><a href="luyentap.php?id_khoa_hoc=8&id_learning_bit_khoa_hoc=32">Two</a>';
+  window.fetch=async url=>{
+    calls++;
+    const isList=String(url).includes('luyen_tap_learning_bit');
+    if(isList) listCalls++;
+    const status=isList&&listCalls===1?503:200;
+    return {ok:status===200,status,url:String(url),headers:{get:()=> '60'},text:async()=>String(url).includes('luyentap.php')?quiz:links};
+  };
+  const idle = async()=>{for(let i=0;i<300 && document.querySelector('#qm-start-raw').disabled;i++) await new Promise(r=>setTimeout(r,5));check(!document.querySelector('#qm-start-raw').disabled,'scanner controls return to idle');};
+  document.querySelector('#qm-start-raw').click(); await idle();
+  let saved=JSON.parse(localStorage.getItem('quizmaster_scan'));
+  check(retryObserved,'while completed rounds are zero, discovery/retry progress and HTTP error are visible');
+  check(saved.rounds===2 && saved.requestsSent===5 && saved.responses===5 && saved.readQuestions===20,'request counters and stored-quiz counters describe different stages correctly');
+  const completedState=localStorage.getItem('quizmaster_scan');
+  document.querySelector('#qm-all-bits').checked=false;
+  let pendingStarted=false, pendingCalls=0;
+  window.fetch=(url,options)=>{pendingStarted=true;pendingCalls++;return new Promise((_,reject)=>options.signal.addEventListener('abort',()=>reject(new Error('aborted'))));};
+  document.querySelector('#qm-start-raw').click();
+  for(let i=0;i<100&&!pendingStarted;i++) await new Promise(r=>setTimeout(r,5));
+  check(pendingStarted,'pending GET began');
+  document.querySelector('#qm-stop-scan').click(); await idle();
+  saved=JSON.parse(localStorage.getItem('quizmaster_scan'));
+  check(saved.status==='stopped'&&pendingCalls===1,'Stop aborts a pending read without sending more requests');
+  check(Object.keys(JSON.parse(localStorage.getItem('quizmaster_raw_bank'))).length===10,'stopping a pending read preserves previously saved questions');
+  const beforeTimeout=localStorage.getItem('quizmaster_scan');
+  chrome.runtime={sendMessage:()=>new Promise(()=>{})};
+  document.querySelector('#qm-start-raw').click(); await idle();
+  check(document.querySelector('#qm-scan-progress').textContent.includes('không phản hồi'),'unresponsive extension reports a bounded connection failure');
+  check(localStorage.getItem('quizmaster_scan')===beforeTimeout,'a failed ownership connection cannot overwrite saved progress');
+  window.fetch=originalFetch;
+  window.TEST_RESULT={passed:!failures.length,failures,calls};
+  document.querySelector('#report').textContent=JSON.stringify(window.TEST_RESULT,null,2);
+})().catch(error=>{window.TEST_RESULT={passed:false,error:String(error),stack:error.stack};document.querySelector('#report').textContent=JSON.stringify(window.TEST_RESULT);});
+</script></body></html>

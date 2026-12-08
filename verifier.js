@@ -1,0 +1,3128 @@
+/* QuizVerifier: Bộ kiểm định công thức Đa phương tiện xác định + Bộ suy luận Đúng/Sai từ tổng điểm % (Constraint Propagation).
+   Chạy độc lập trên trình duyệt, Service Worker và Node.js. */
+(function (root) {
+  'use strict';
+
+  function core() { return root.QuizCore || (typeof require === 'function' ? require('./quiz-core.js') : null); }
+  function norm(s) {
+    const Q = core();
+    return Q ? Q.normalize(s) : String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+  }
+  function fold(s) {
+    const Q = core();
+    return Q ? Q.fold(s) : norm(s);
+  }
+
+  /* =========================================================================
+     1. CHUẨN HÓA CHỮ KÝ ĐÁP ÁN (Bất biến với thứ tự đảo phương án / cột B)
+     ========================================================================= */
+  function canonicalAnswer(q, value) {
+    if (!value || typeof value !== 'object') return null;
+    const Q = core();
+    const type = q ? (Q ? Q.typeOf(q) : q.type) : (value.pairs ? 'match' : value.order ? 'sequences' : value.blanks ? 'fill' : 'multiplechoice');
+    if (type === 'match') {
+      const colA = q?.matchData?.colA || [];
+      const colB = q?.matchData?.colB || [];
+      const pairs = (value.pairs || []).map(p => {
+        const aText = p.colA || colA.find(x => String(x.key).toLowerCase() === String(p.a).toLowerCase())?.text || String(p.a || '');
+        const bText = p.colB || colB.find(x => String(x.key).toLowerCase() === String(p.b).toLowerCase())?.text || String(p.b || '');
+        return `${norm(aText)}=>${norm(bText)}`;
+      }).filter(s => s !== '=>').sort();
+      return pairs.length ? `match:${pairs.join('|')}` : null;
+    }
+    if (type === 'sequences') {
+      const order = (value.order || []).map(norm).filter(Boolean);
+      return order.length ? `seq:${order.join('>')}` : null;
+    }
+    if (type === 'fill') {
+      const blanks = (value.blanks || []).map(norm).filter(Boolean);
+      return blanks.length ? `fill:${blanks.join('|')}` : null;
+    }
+    const choices = [...new Set((value.choices || []).map(norm).filter(Boolean))].sort();
+    return choices.length ? `mc:${choices.join('|')}` : null;
+  }
+
+  function formatAnswerPreview(q, value) {
+    if (!value || typeof value !== 'object') return '';
+    if (value.choices?.length) return value.choices.join(' | ');
+    if (value.blanks?.length) return value.blanks.join(' | ');
+    if (value.order?.length) return value.order.join(' -> ');
+    if (value.pairs?.length) {
+      const colA = q?.matchData?.colA || [], colB = q?.matchData?.colB || [];
+      return value.pairs.map(p => {
+        const a = p.colA || colA.find(x => x.key === p.a)?.text || p.a;
+        const b = p.colB || colB.find(x => x.key === p.b)?.text || p.b;
+        return `${a} -> ${b}`;
+      }).join('; ');
+    }
+    return '';
+  }
+
+  /* =========================================================================
+     2. TRÍCH XUẤT % ĐIỂM TỪ TRANG KẾT QUẢ (Hỗ trợ cả chỉ hiện % lẫn hiện X/10)
+     ========================================================================= */
+  function extractScoreFromDocument(doc, expectedTotal = 10) {
+    if (!doc) return null;
+    const bodyText = (doc.body?.textContent || doc.textContent || '').replace(/\s+/g, ' ').trim();
+    if (!bodyText) return null;
+
+    // Ưu tiên 1: Dạng "X / Y" gắn chữ điểm / đúng / kết quả (vd: "9/10 câu đúng", "Điểm: 8/10")
+    const fracMatch = bodyText.match(/(?:đúng|điểm|kết quả|score|chính xác)[^0-9]{0,24}(\d{1,2})\s*\/\s*(\d{1,2})/i)
+      || bodyText.match(/\b(\d{1,2})\s*\/\s*(10|15|20)\b/);
+    if (fracMatch) {
+      const correct = Number(fracMatch[1]), total = Number(fracMatch[2]);
+      if (total > 0 && correct >= 0 && correct <= total) {
+        return { correct, total, scorePct: Math.round((correct / total) * 100), source: 'fraction' };
+      }
+    }
+
+    // Ưu tiên 2: Dạng phần trăm gắn nhãn điểm/tỷ lệ/kết quả (tránh nhầm "Tỷ lệ đạt: 80%")
+    const cleaned = bodyText.replace(/tỷ lệ đạt\s*:?\s*\d+(?:[.,]\d+)?\s*%/gi, ' ');
+    const pctLabel = cleaned.match(/(?:điểm|kết quả|đạt được|tỷ lệ đúng|chính xác|hoàn thành|score)[^0-9]{0,24}(\d{1,3}(?:[.,]\d+)?)\s*%/i);
+    const pctAny = pctLabel || cleaned.match(/\b(100|\d{1,2}(?:[.,]\d+)?)\s*%/);
+    if (pctAny) {
+      const pct = Number(String(pctAny[1]).replace(',', '.'));
+      if (Number.isFinite(pct) && pct >= 0 && pct <= 100) {
+        const total = Math.max(1, Number(expectedTotal) || 10);
+        const rawCorrect = (pct * total) / 100;
+        const correct = Math.round(rawCorrect);
+        // Chỉ chấp nhận khi % khớp sát số câu nguyên (sai số < 0.06 câu)
+        if (Math.abs(rawCorrect - correct) <= 0.06) {
+          return { correct, total, scorePct: Math.round(pct), source: 'percent' };
+        }
+      }
+    }
+    return null;
+  }
+
+  /* =========================================================================
+     3. BỘ SUY LUẬN ĐÚNG/SAI TỪ TỔNG ĐIỂM % (Constraint Propagation + Pairwise Diff + Exact SAT/ILP)
+     ========================================================================= */
+  function solveSatComponent(compVarIds, compEqs, amoGroups, maxNodes) {
+    const n = compVarIds.length;
+    const m = compEqs.length;
+    const g = amoGroups.length;
+    const varToEqs = Array.from({ length: n }, () => []);
+    for (let e = 0; e < m; e++) {
+      for (const v of compEqs[e].varIndices) varToEqs[v].push(e);
+    }
+    const varToAmo = new Int32Array(n).fill(-1);
+    for (let k = 0; k < g; k++) {
+      for (const v of amoGroups[k].varIndices) varToAmo[v] = k;
+    }
+
+    const assign = new Int8Array(n).fill(-1);
+    const eqTrue = new Int16Array(m);
+    const eqUn = new Int16Array(m);
+    for (let e = 0; e < m; e++) eqUn[e] = compEqs[e].varIndices.length;
+
+    const amoTrue = new Int16Array(g);
+    const amoUn = new Int16Array(g);
+    for (let k = 0; k < g; k++) amoUn[k] = amoGroups[k].varIndices.length;
+
+    const trail = [];
+    let nodes = 0;
+    let budgetHit = false;
+
+    function assignVar(v, val, queue) {
+      if (assign[v] !== -1) return assign[v] === val;
+      assign[v] = val;
+      trail.push(v);
+      let ok = true;
+      const eqs = varToEqs[v];
+      for (let i = 0; i < eqs.length; i++) {
+        const e = eqs[i];
+        eqUn[e]--;
+        if (val === 1) eqTrue[e]++;
+        const target = compEqs[e].target;
+        if (eqTrue[e] > target || eqTrue[e] + eqUn[e] < target) {
+          ok = false;
+        } else if (eqUn[e] > 0 && (eqTrue[e] === target || eqTrue[e] + eqUn[e] === target)) {
+          queue.push(e);
+        }
+      }
+      const k = varToAmo[v];
+      if (k >= 0) {
+        amoUn[k]--;
+        if (val === 1) amoTrue[k]++;
+        const exact = amoGroups[k].exactOne;
+        if (amoTrue[k] > 1 || (exact && amoTrue[k] === 0 && amoUn[k] === 0)) {
+          ok = false;
+        } else if (amoUn[k] > 0 && (amoTrue[k] === 1 || (exact && amoTrue[k] === 0 && amoUn[k] === 1))) {
+          queue.push(-(k + 1));
+        }
+      }
+      return ok;
+    }
+
+    function undoTo(mark) {
+      while (trail.length > mark) {
+        const v = trail.pop();
+        const val = assign[v];
+        assign[v] = -1;
+        const eqs = varToEqs[v];
+        for (let i = 0; i < eqs.length; i++) {
+          const e = eqs[i];
+          eqUn[e]++;
+          if (val === 1) eqTrue[e]--;
+        }
+        const k = varToAmo[v];
+        if (k >= 0) {
+          amoUn[k]++;
+          if (val === 1) amoTrue[k]--;
+        }
+      }
+    }
+
+    function runQueue(queue) {
+      let qi = 0;
+      while (qi < queue.length) {
+        const token = queue[qi++];
+        if (token >= 0) {
+          const e = token;
+          if (eqUn[e] === 0) continue;
+          const eq = compEqs[e];
+          const forceVal = eqTrue[e] === eq.target ? 0 : (eqTrue[e] + eqUn[e] === eq.target ? 1 : -1);
+          if (forceVal === -1) continue;
+          for (let i = 0; i < eq.varIndices.length; i++) {
+            const u = eq.varIndices[i];
+            if (assign[u] === -1 && !assignVar(u, forceVal, queue)) return false;
+          }
+        } else {
+          const k = -token - 1;
+          if (amoUn[k] === 0) continue;
+          const amo = amoGroups[k];
+          const forceVal = amoTrue[k] === 1 ? 0 : (amo.exactOne && amoTrue[k] === 0 && amoUn[k] === 1 ? 1 : -1);
+          if (forceVal === -1) continue;
+          for (let i = 0; i < amo.varIndices.length; i++) {
+            const u = amo.varIndices[i];
+            if (assign[u] === -1 && !assignVar(u, forceVal, queue)) return false;
+          }
+        }
+      }
+      return true;
+    }
+
+    function propagate(v, val) {
+      const queue = [];
+      if (!assignVar(v, val, queue)) return false;
+      return runQueue(queue);
+    }
+
+    function initialCheck() {
+      const queue = [];
+      for (let e = 0; e < m; e++) {
+        const target = compEqs[e].target;
+        if (eqTrue[e] > target || eqTrue[e] + eqUn[e] < target) return false;
+        if (eqUn[e] > 0 && (eqTrue[e] === target || eqTrue[e] + eqUn[e] === target)) queue.push(e);
+      }
+      for (let k = 0; k < g; k++) {
+        if (amoTrue[k] > 1 || (amoGroups[k].exactOne && amoTrue[k] === 0 && amoUn[k] === 0)) return false;
+        if (amoUn[k] > 0 && (amoTrue[k] === 1 || (amoGroups[k].exactOne && amoTrue[k] === 0 && amoUn[k] === 1))) queue.push(-(k + 1));
+      }
+      return runQueue(queue);
+    }
+
+    function search() {
+      if (++nodes > maxNodes) {
+        budgetHit = true;
+        return null;
+      }
+      let bestEq = -1;
+      let bestSlack = Infinity;
+      let bestUn = Infinity;
+      for (let e = 0; e < m; e++) {
+        const un = eqUn[e];
+        if (un <= 0) continue;
+        const rem = compEqs[e].target - eqTrue[e];
+        const slack = rem < (un - rem) ? rem : (un - rem);
+        if (slack < bestSlack || (slack === bestSlack && un < bestUn)) {
+          bestSlack = slack;
+          bestUn = un;
+          bestEq = e;
+        }
+      }
+      let bestV = -1;
+      let preferVal = 1;
+      if (bestEq >= 0) {
+        const eq = compEqs[bestEq];
+        let bestDeg = -1;
+        for (let i = 0; i < eq.varIndices.length; i++) {
+          const u = eq.varIndices[i];
+          if (assign[u] === -1 && varToEqs[u].length > bestDeg) {
+            bestDeg = varToEqs[u].length;
+            bestV = u;
+          }
+        }
+        const rem = eq.target - eqTrue[bestEq];
+        preferVal = rem * 2 >= eqUn[bestEq] ? 1 : 0;
+      } else {
+        for (let v = 0; v < n; v++) {
+          if (assign[v] === -1) { bestV = v; break; }
+        }
+      }
+      if (bestV === -1) return Array.from(assign);
+
+      const vals = preferVal === 1 ? [1, 0] : [0, 1];
+      for (let t = 0; t < 2; t++) {
+        const mark = trail.length;
+        if (propagate(bestV, vals[t])) {
+          const sol = search();
+          undoTo(mark);
+          if (sol) return sol;
+          if (budgetHit) return null;
+        } else {
+          undoTo(mark);
+        }
+      }
+      return null;
+    }
+
+    const initMark = trail.length;
+    if (!initialCheck()) {
+      undoTo(initMark);
+      return { proved: [], unsat: true, budgetHit: false, nodes };
+    }
+    const sol0 = search();
+    if (!sol0) {
+      undoTo(initMark);
+      return { proved: [], unsat: !budgetHit, budgetHit, nodes };
+    }
+
+    const canVary = new Uint8Array(n);
+    const proved = [];
+    for (let v = 0; v < n; v++) {
+      if (canVary[v]) continue;
+      if (assign[v] !== -1) {
+        proved.push({ varId: compVarIds[v], val: assign[v] === 1 });
+        continue;
+      }
+      const opp = 1 - sol0[v];
+      const mark = trail.length;
+      let alt = null;
+      if (propagate(v, opp)) {
+        alt = search();
+      }
+      undoTo(mark);
+      if (alt) {
+        for (let u = 0; u < n; u++) {
+          if (alt[u] !== sol0[u]) canVary[u] = 1;
+        }
+      } else if (!budgetHit) {
+        proved.push({ varId: compVarIds[v], val: sol0[v] === 1 });
+      } else {
+        break;
+      }
+    }
+    undoTo(initMark);
+    return { proved, unsat: false, budgetHit, nodes };
+  }
+
+  function solveAttempts(attempts = [], options = {}) {
+    const questionsByKey = options.questionsByKey || {};
+    const serverProven = options.serverProven || {}; // { [key]: { sig, value } }
+    const maxComponentVars = Number.isFinite(options.maxComponentVars) ? Math.max(2, options.maxComponentVars) : 18;
+    const maxNodes = Number.isFinite(options.maxNodes) ? Math.max(100, options.maxNodes) : 25000;
+    const enableSat = options.enableSat !== false;
+
+    const truth = new Map();        // varId -> true | false
+    const reasons = new Map();      // varId -> string
+    const proofTier = new Map();    // varId -> 0 (server) | 1 (100%/0%) | 2 (derived)
+    const derivedFromTrue = new Map(); // falseVarId -> trueVarId (mutual exclusion)
+    const conflictedMap = new Map();// varId -> { trueReason, falseReason, reason }
+    const varMeta = new Map();      // varId -> { key, sig, value, attemptIds: Set }
+    const varsByQ = new Map();      // key -> Set<varId>
+    const provenTrueByQ = new Map();// key -> varId
+
+    const vid = (key, sig) => `${key}||${sig}`;
+    const registerVar = (key, sig, value, attemptId) => {
+      const id = vid(key, sig);
+      if (!varMeta.has(id)) varMeta.set(id, { key, sig, value, attemptIds: new Set() });
+      if (attemptId) varMeta.get(id).attemptIds.add(attemptId);
+      if (!varsByQ.has(key)) varsByQ.set(key, new Set());
+      varsByQ.get(key).add(id);
+      return id;
+    };
+
+    const markConflict = (id, trueReason = '', falseReason = '') => {
+      if (proofTier.get(id) === 0) return false; // Đáp án chuẩn máy chủ không bị ghi đè mâu thuẫn
+      const prevTrue = truth.get(id) === true;
+      const hadEntry = conflictedMap.has(id);
+      const tWhy = trueReason || (prevTrue ? reasons.get(id) : '') || '';
+      const fWhy = falseReason || (!prevTrue ? reasons.get(id) : '') || '';
+      const summary = [fWhy, tWhy].filter(Boolean).join(' | ') || 'Mâu thuẫn suy luận giữa các lượt nộp bài';
+      conflictedMap.set(id, { trueReason: tWhy, falseReason: fWhy, reason: summary });
+
+      const removedTruth = truth.delete(id);
+      reasons.delete(id);
+      proofTier.delete(id);
+      derivedFromTrue.delete(id);
+      const meta = varMeta.get(id);
+      if (meta && provenTrueByQ.get(meta.key) === id) {
+        provenTrueByQ.delete(meta.key);
+      }
+      // Gỡ luôn các biến loại trừ tương hỗ chỉ suy ra từ biến vừa bị mâu thuẫn
+      for (const [fId, srcId] of [...derivedFromTrue.entries()]) {
+        if (srcId === id) {
+          derivedFromTrue.delete(fId);
+          truth.delete(fId);
+          reasons.delete(fId);
+          proofTier.delete(fId);
+        }
+      }
+      return !hadEntry || removedTruth;
+    };
+
+    const setTruth = (id, val, reason, tier = 2) => {
+      if (conflictedMap.has(id)) return false;
+      if (truth.has(id)) {
+        if (truth.get(id) === val) return false;
+        if (proofTier.get(id) === 0) return false;
+        const oldWhy = reasons.get(id) || '';
+        return markConflict(id, val ? reason : oldWhy, val ? oldWhy : reason);
+      }
+      const meta = varMeta.get(id);
+      if (val === true && meta && provenTrueByQ.has(meta.key) && provenTrueByQ.get(meta.key) !== id) {
+        const otherTrueId = provenTrueByQ.get(meta.key);
+        if (proofTier.get(otherTrueId) === 0) {
+          truth.set(id, false);
+          reasons.set(id, 'Loại trừ vì đã có đáp án chuẩn từ máy chủ');
+          proofTier.set(id, 0);
+          return true;
+        }
+        const conflictNote = 'Hai đáp án khác nhau cùng bị suy ra Đúng từ các lượt mâu thuẫn';
+        markConflict(otherTrueId, reasons.get(otherTrueId) || '', conflictNote);
+        markConflict(id, reason || '', conflictNote);
+        return true;
+      }
+      truth.set(id, val);
+      reasons.set(id, reason);
+      proofTier.set(id, tier);
+      if (val === true && meta) {
+        provenTrueByQ.set(meta.key, id);
+        // Loại trừ tương hỗ: 1 câu chỉ có 1 đáp án đúng duy nhất
+        for (const otherId of (varsByQ.get(meta.key) || [])) {
+          if (otherId !== id && !truth.has(otherId) && !conflictedMap.has(otherId)) {
+            truth.set(otherId, false);
+            reasons.set(otherId, 'Loại trừ vì đã chứng minh đáp án đúng khác cho câu này');
+            proofTier.set(otherId, Math.max(tier, 2));
+            derivedFromTrue.set(otherId, id);
+          }
+        }
+      }
+      return true;
+    };
+
+    // Khởi tạo từ đáp án máy chủ đã xác nhận (nếu có)
+    for (const [key, info] of Object.entries(serverProven)) {
+      if (!info?.sig) continue;
+      const id = registerVar(key, info.sig, info.value, null);
+      setTruth(id, true, 'Đáp án chuẩn từ máy chủ', 0);
+    }
+
+    // Chuẩn hóa danh sách phương trình lượt nộp
+    const equations = [];
+    for (const att of attempts) {
+      if (!att || !Array.isArray(att.items) || !att.items.length) continue;
+      const total = Number(att.total) || att.items.length;
+      const correct = Number.isInteger(att.correct) ? att.correct
+        : Number.isFinite(att.scorePct) ? Math.round((att.scorePct * total) / 100) : null;
+      if (correct === null || correct < 0 || correct > total) continue;
+
+      const vars = [];
+      const seenInEq = new Set();
+      let emptyCount = 0;
+      for (const item of att.items) {
+        if (!item?.key) continue;
+        const sig = item.sig || canonicalAnswer(questionsByKey[item.key], item.value);
+        if (!sig) { emptyCount++; continue; } // Câu bỏ trống chắc chắn = 0
+        const id = registerVar(item.key, sig, item.value, att.id);
+        if (!seenInEq.has(id)) { seenInEq.add(id); vars.push(id); }
+      }
+      if (!vars.length && emptyCount === 0) continue;
+      equations.push({
+        id: att.id || `att-${equations.length + 1}`,
+        at: att.at || '',
+        scorePct: att.scorePct ?? Math.round((correct / total) * 100),
+        correct,
+        total,
+        vars,
+        inconsistent: false
+      });
+    }
+
+    let satProvenCount = 0;
+    let satComponentsSolved = 0;
+    let satSkippedLarge = 0;
+    let satBudgetHits = 0;
+
+    // Đợt ưu tiên (Tier 1): neo các lượt 100% và 0% đồng thời trước khi suy luận từ lượt điểm trung gian
+    const tier1True = new Map();
+    const tier1False = new Map();
+    for (const eq of equations) {
+      if (eq.correct === eq.total && eq.vars.length === eq.total && eq.vars.length > 0) {
+        const why = `Chứng minh từ lượt đạt 100% (${eq.correct}/${eq.total})`;
+        for (const id of eq.vars) if (!tier1True.has(id)) tier1True.set(id, why);
+      } else if (eq.correct === 0 && eq.vars.length > 0) {
+        const why = `Loại trừ chính xác từ lượt ${eq.scorePct}% (${eq.correct}/${eq.total}, đã đủ số câu đúng từ các câu khác)`;
+        for (const id of eq.vars) if (!tier1False.has(id)) tier1False.set(id, why);
+      }
+    }
+    const tier1ByQ = new Map();
+    for (const id of tier1True.keys()) {
+      const meta = varMeta.get(id);
+      if (!meta) continue;
+      if (!tier1ByQ.has(meta.key)) tier1ByQ.set(meta.key, []);
+      tier1ByQ.get(meta.key).push(id);
+    }
+    for (const ids of tier1ByQ.values()) {
+      if (ids.length > 1) {
+        for (const id of ids) markConflict(id, tier1True.get(id) || '', 'Hai đáp án khác nhau cùng xuất hiện trong lượt 100%');
+      }
+    }
+    for (const [id, whyT] of tier1True.entries()) {
+      if (tier1False.has(id)) {
+        markConflict(id, whyT, tier1False.get(id));
+      } else {
+        setTruth(id, true, whyT, 1);
+      }
+    }
+    for (const [id, whyF] of tier1False.entries()) {
+      if (!tier1True.has(id)) setTruth(id, false, whyF, 1);
+    }
+
+    // Vòng lặp lan truyền ràng buộc theo sóng đồng thời (tránh lệch kết quả theo thứ tự mảng lượt nộp)
+    let changed = true;
+    let guard = 0;
+    while (changed && guard++ < 40) {
+      changed = false;
+
+      // Bước 1: Lan truyền từng phương trình theo sóng đồng thời (Rule 100% / Rule 0 còn lại / Rule đủ biến)
+      const reduced = [];
+      const waveTrue = new Map();
+      const waveFalse = new Map();
+      for (const eq of equations) {
+        if (eq.inconsistent) continue;
+        let knownTrue = 0;
+        let hasConflictedVar = false;
+        const unknowns = [];
+        for (const id of eq.vars) {
+          if (conflictedMap.has(id)) {
+            hasConflictedVar = true;
+            unknowns.push(id);
+            continue;
+          }
+          const t = truth.get(id);
+          if (t === true) knownTrue++;
+          else if (t === undefined) unknowns.push(id);
+        }
+        const rem = eq.correct - knownTrue;
+        if (rem < 0 || rem > unknowns.length) {
+          eq.inconsistent = true;
+          // Nếu lượt này mâu thuẫn với các biến suy diễn từ lượt trung gian (tier >= 2), lập tức gỡ chứng minh & gắn mâu thuẫn
+          if (rem < 0) {
+            const derivedTrues = eq.vars.filter(id => truth.get(id) === true && (proofTier.get(id) || 0) >= 2);
+            if (derivedTrues.length > 0 && derivedTrues.length <= Math.max(2, (knownTrue - eq.correct) + 1)) {
+              const fWhy = `Mâu thuẫn với lượt ${eq.scorePct}% (${eq.correct}/${eq.total})`;
+              for (const id of derivedTrues) if (markConflict(id, reasons.get(id) || '', fWhy)) changed = true;
+            }
+          } else {
+            const derivedFalses = eq.vars.filter(id => truth.get(id) === false && (proofTier.get(id) || 0) >= 2);
+            if (derivedFalses.length > 0 && derivedFalses.length <= Math.max(2, (rem - unknowns.length) + 1)) {
+              const tWhy = `Mâu thuẫn với lượt ${eq.scorePct}% (${eq.correct}/${eq.total})`;
+              for (const id of derivedFalses) if (markConflict(id, tWhy, reasons.get(id) || '')) changed = true;
+            }
+          }
+          continue;
+        }
+        if (hasConflictedVar) continue;
+        if (unknowns.length > 0 && rem === unknowns.length) {
+          const why = eq.correct === eq.total
+            ? `Chứng minh từ lượt đạt 100% (${eq.correct}/${eq.total})`
+            : `Chứng minh từ lượt ${eq.scorePct}% (${eq.correct}/${eq.total}, còn đúng ${rem} câu chưa biết)`;
+          for (const id of unknowns) if (!waveTrue.has(id)) waveTrue.set(id, why);
+        } else if (unknowns.length > 0 && rem === 0) {
+          const why = `Loại trừ chính xác từ lượt ${eq.scorePct}% (${eq.correct}/${eq.total}, đã đủ số câu đúng từ các câu khác)`;
+          for (const id of unknowns) if (!waveFalse.has(id)) waveFalse.set(id, why);
+        } else if (unknowns.length > 0) {
+          reduced.push({ eq, unknowns: new Set(unknowns), rem });
+        }
+      }
+
+      // Chốt sóng Bước 1: nếu cùng một đáp án vừa bị đề xuất Đúng vừa bị đề xuất Sai trong cùng sóng -> gắn Mâu thuẫn ngay!
+      const waveTrueByQ = new Map();
+      for (const id of waveTrue.keys()) {
+        const meta = varMeta.get(id);
+        if (!meta) continue;
+        if (!waveTrueByQ.has(meta.key)) waveTrueByQ.set(meta.key, []);
+        waveTrueByQ.get(meta.key).push(id);
+      }
+      for (const ids of waveTrueByQ.values()) {
+        if (ids.length > 1) {
+          for (const id of ids) {
+            if (markConflict(id, waveTrue.get(id) || '', 'Hai đáp án khác nhau cùng được suy ra Đúng ở cùng một bước')) changed = true;
+          }
+        }
+      }
+      for (const [id, whyT] of waveTrue.entries()) {
+        if (waveFalse.has(id)) {
+          if (markConflict(id, whyT, waveFalse.get(id))) changed = true;
+        } else if (setTruth(id, true, whyT, 2)) {
+          changed = true;
+        }
+      }
+      for (const [id, whyF] of waveFalse.entries()) {
+        if (!waveTrue.has(id) && setTruth(id, false, whyF, 2)) {
+          changed = true;
+        }
+      }
+
+      // Bước 2: So sánh độ lệch từng cặp phương trình (Pairwise Subset Difference)
+      // Với 2 tập biến chưa biết U1 (tổng R1) và U2 (tổng R2):
+      // đặt D1 = U1 \ U2, D2 = U2 \ U1 => sum(D1) - sum(D2) = R1 - R2
+      // Nếu R1 - R2 === |D1| => mọi phần tử D1 = TRUE và mọi phần tử D2 = FALSE!
+      const pairTrue = new Map();
+      const pairFalse = new Map();
+      for (let i = 0; i < reduced.length; i++) {
+        for (let j = i + 1; j < reduced.length; j++) {
+          const a = reduced[i], b = reduced[j];
+          const d1 = [...a.unknowns].filter(x => !b.unknowns.has(x));
+          const d2 = [...b.unknowns].filter(x => !a.unknowns.has(x));
+          if (!d1.length && !d2.length) continue;
+          const diff = a.rem - b.rem;
+          if (diff === d1.length && (d1.length > 0 || d2.length > 0)) {
+            const whyT = `Suy luận chênh lệch điểm giữa 2 lượt (${a.eq.scorePct}% vs ${b.eq.scorePct}%)`;
+            const whyF = `Loại trừ do chênh lệch điểm giữa 2 lượt (${a.eq.scorePct}% vs ${b.eq.scorePct}%)`;
+            for (const id of d1) if (!pairTrue.has(id)) pairTrue.set(id, whyT);
+            for (const id of d2) if (!pairFalse.has(id)) pairFalse.set(id, whyF);
+          } else if (-diff === d2.length && (d1.length > 0 || d2.length > 0)) {
+            const whyT = `Suy luận chênh lệch điểm giữa 2 lượt (${b.eq.scorePct}% vs ${a.eq.scorePct}%)`;
+            const whyF = `Loại trừ do chênh lệch điểm giữa 2 lượt (${b.eq.scorePct}% vs ${a.eq.scorePct}%)`;
+            for (const id of d2) if (!pairTrue.has(id)) pairTrue.set(id, whyT);
+            for (const id of d1) if (!pairFalse.has(id)) pairFalse.set(id, whyF);
+          }
+        }
+      }
+      for (const [id, whyT] of pairTrue.entries()) {
+        if (pairFalse.has(id)) {
+          if (markConflict(id, whyT, pairFalse.get(id))) changed = true;
+        } else if (setTruth(id, true, whyT, 2)) {
+          changed = true;
+        }
+      }
+      for (const [id, whyF] of pairFalse.entries()) {
+        if (!pairTrue.has(id) && setTruth(id, false, whyF, 2)) {
+          changed = true;
+        }
+      }
+
+      // Bước 3: Hoàn tất loại trừ cho câu trắc nghiệm 1 đáp án (nếu N-1 phương án đã chứng minh Sai -> phương án cuối = Đúng)
+      for (const [key, q] of Object.entries(questionsByKey)) {
+        if (provenTrueByQ.has(key)) continue;
+        const Q = core();
+        const type = Q ? Q.typeOf(q) : q.type;
+        if (type !== 'multiplechoice' || q.selectionMode !== 'single' || !Array.isArray(q.options) || q.options.length < 2) continue;
+        const remaining = [];
+        let hasConflictedOpt = false;
+        for (const opt of q.options) {
+          const sig = canonicalAnswer(q, { choices: [opt] });
+          const id = vid(key, sig);
+          if (conflictedMap.has(id)) { hasConflictedOpt = true; break; }
+          if (truth.get(id) !== false) remaining.push({ opt, sig });
+        }
+        if (hasConflictedOpt) continue;
+        if (remaining.length === 1) {
+          const only = remaining[0];
+          const id = registerVar(key, only.sig, { choices: [only.opt] }, null);
+          if (setTruth(id, true, `Chứng minh bằng loại trừ (${q.options.length - 1}/${q.options.length} phương án kia đã bị chấm sai)`, 2)) {
+            changed = true;
+          }
+        }
+      }
+
+      // Bước 4: Bộ giải nhánh cận SAT/ILP chính xác theo thành phần liên thông (khi Bước 1-3 dừng tiến triển)
+      if (!changed && enableSat && reduced.length >= 2) {
+        const allUnknownIds = [];
+        const idToIdx = new Map();
+        const activeByQ = new Map();
+        for (const r of reduced) {
+          for (const id of r.unknowns) {
+            if (!idToIdx.has(id)) {
+              idToIdx.set(id, allUnknownIds.length);
+              allUnknownIds.push(id);
+              const meta = varMeta.get(id);
+              if (meta) {
+                if (!activeByQ.has(meta.key)) activeByQ.set(meta.key, []);
+                activeByQ.get(meta.key).push(id);
+              }
+            }
+          }
+        }
+
+        const totalU = allUnknownIds.length;
+        if (totalU > 0) {
+          const parent = Int32Array.from({ length: totalU }, (_, i) => i);
+          const find = x => {
+            while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; }
+            return x;
+          };
+          const unite = (a, b) => {
+            const ra = find(a), rb = find(b);
+            if (ra !== rb) parent[ra] = rb;
+          };
+
+          for (const r of reduced) {
+            const arr = [...r.unknowns];
+            const first = idToIdx.get(arr[0]);
+            for (let k = 1; k < arr.length; k++) unite(first, idToIdx.get(arr[k]));
+          }
+          for (const ids of activeByQ.values()) {
+            if (ids.length < 2) continue;
+            const first = idToIdx.get(ids[0]);
+            for (let k = 1; k < ids.length; k++) unite(first, idToIdx.get(ids[k]));
+          }
+
+          const compMap = new Map();
+          for (let i = 0; i < totalU; i++) {
+            const rootIdx = find(i);
+            if (!compMap.has(rootIdx)) compMap.set(rootIdx, { varIds: [], eqs: [] });
+            compMap.get(rootIdx).varIds.push(allUnknownIds[i]);
+          }
+          for (const r of reduced) {
+            const firstId = r.unknowns.values().next().value;
+            const rootIdx = find(idToIdx.get(firstId));
+            compMap.get(rootIdx).eqs.push(r);
+          }
+
+          const Q = core();
+          for (const comp of compMap.values()) {
+            if (comp.varIds.length > maxComponentVars) {
+              satSkippedLarge++;
+              continue;
+            }
+            const localIdx = new Map();
+            comp.varIds.forEach((id, idx) => localIdx.set(id, idx));
+
+            // Nhóm loại trừ tương hỗ (At-Most-One / Exact-One) cho từng câu hỏi trong thành phần
+            const byQ = new Map();
+            for (const id of comp.varIds) {
+              const meta = varMeta.get(id);
+              if (!meta) continue;
+              if (!byQ.has(meta.key)) byQ.set(meta.key, []);
+              byQ.get(meta.key).push(id);
+            }
+            const amoGroups = [];
+            for (const [key, ids] of byQ.entries()) {
+              if (ids.length < 2) continue;
+              let exactOne = false;
+              const q = questionsByKey[key];
+              if (q && !provenTrueByQ.has(key)) {
+                const type = Q ? Q.typeOf(q) : q.type;
+                if (type === 'multiplechoice' && q.selectionMode === 'single' && Array.isArray(q.options) && q.options.length >= 2) {
+                  const idSet = new Set(ids);
+                  let allRemainingPresent = true;
+                  for (const opt of q.options) {
+                    const sig = canonicalAnswer(q, { choices: [opt] });
+                    const optId = vid(key, sig);
+                    if (truth.get(optId) !== false && !idSet.has(optId)) {
+                      allRemainingPresent = false;
+                      break;
+                    }
+                  }
+                  if (allRemainingPresent) exactOne = true;
+                }
+              }
+              amoGroups.push({ varIndices: ids.map(id => localIdx.get(id)), exactOne });
+            }
+
+            if (comp.eqs.length < 2 && amoGroups.length === 0) continue;
+
+            const compEqs = comp.eqs.map(r => ({
+              eq: r.eq,
+              varIndices: [...r.unknowns].map(id => localIdx.get(id)),
+              target: r.rem
+            }));
+
+            satComponentsSolved++;
+            const satRes = solveSatComponent(comp.varIds, compEqs, amoGroups, maxNodes);
+            if (satRes.budgetHit) satBudgetHits++;
+            if (satRes.unsat) {
+              for (const r of comp.eqs) r.eq.inconsistent = true;
+              changed = true;
+              continue;
+            }
+            if (satRes.proved.length) {
+              const whyT = `Suy luận hệ phương trình SAT/ILP từ ${comp.eqs.length} lượt chồng lấp`;
+              const whyF = `Loại trừ bằng hệ phương trình SAT/ILP từ ${comp.eqs.length} lượt chồng lấp`;
+              for (const item of satRes.proved) {
+                if (setTruth(item.varId, item.val, item.val ? whyT : whyF)) {
+                  satProvenCount++;
+                  changed = true;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // Tổng hợp kết quả chứng minh, mâu thuẫn & độ nghi ngờ cho các câu chưa giải hết
+    const provenTrue = {};
+    const provenFalse = {};
+    const conflicted = {};
+    for (const [id, info] of conflictedMap.entries()) {
+      const meta = varMeta.get(id);
+      if (!meta) continue;
+      (conflicted[meta.key] ||= []).push({
+        sig: meta.sig,
+        value: meta.value,
+        reason: info.reason,
+        trueReason: info.trueReason,
+        falseReason: info.falseReason,
+        attemptIds: [...meta.attemptIds]
+      });
+    }
+    for (const [id, val] of truth.entries()) {
+      if (conflictedMap.has(id)) continue;
+      const meta = varMeta.get(id);
+      if (!meta) continue;
+      const record = { sig: meta.sig, value: meta.value, reason: reasons.get(id) || '', attemptIds: [...meta.attemptIds] };
+      if (val === true) {
+        provenTrue[meta.key] = record;
+      } else {
+        (provenFalse[meta.key] ||= []).push(record);
+      }
+    }
+
+    // Tính chỉ số nghi sai (Bayesian empirical expectation) cho các đáp án còn ẩn
+    const rateAcc = new Map();
+    for (const eq of equations) {
+      if (eq.inconsistent) continue;
+      let knownTrue = 0;
+      const unknowns = [];
+      for (const id of eq.vars) {
+        const t = truth.get(id);
+        if (t === true) knownTrue++;
+        else if (t === undefined) unknowns.push(id);
+      }
+      if (!unknowns.length) continue;
+      const pCorrect = Math.max(0, Math.min(1, (eq.correct - knownTrue) / unknowns.length));
+      for (const id of unknowns) {
+        const cur = rateAcc.get(id) || { sum: 0, count: 0 };
+        cur.sum += pCorrect; cur.count += 1;
+        rateAcc.set(id, cur);
+      }
+    }
+    const suspicion = {};
+    for (const [id, acc] of rateAcc.entries()) {
+      const meta = varMeta.get(id);
+      if (!meta) continue;
+      const avgCorrect = acc.sum / acc.count;
+      const score = Math.round((1 - avgCorrect) * 100);
+      if (!suspicion[meta.key] || score > suspicion[meta.key].score) {
+        suspicion[meta.key] = { sig: meta.sig, value: meta.value, score, appearances: acc.count, avgCorrectPct: Math.round(avgCorrect * 100) };
+      }
+    }
+
+    return {
+      provenTrue,
+      provenFalse,
+      conflicted,
+      suspicion,
+      inconsistentAttempts: equations.filter(e => e.inconsistent).map(e => e.id),
+      stats: {
+        totalAttempts: equations.length,
+        consistentAttempts: equations.filter(e => !e.inconsistent).length,
+        provenTrueCount: Object.keys(provenTrue).length,
+        provenFalseCount: Object.values(provenFalse).reduce((n, arr) => n + arr.length, 0),
+        conflictedCount: Object.values(conflicted).reduce((n, arr) => n + arr.length, 0),
+        unresolvedCount: Object.keys(suspicion).length,
+        satProvenCount,
+        satComponentsSolved,
+        satSkippedLarge,
+        satBudgetHits
+      }
+    };
+  }
+
+  function stripMathLockFields(draft) {
+    const out = { ...(draft || {}), locked: false };
+    delete out.provenBy;
+    delete out.proofReason;
+    delete out.lockedAt;
+    return out;
+  }
+
+  // Kiểm tra một giá trị đáp án có bị chứng minh Sai / Mâu thuẫn từ hệ điểm % hay không
+  function findWrongProofForValue(key, value, deduction = {}, questionsByKey = {}, existingDraft = null) {
+    if (!key || !value) return null;
+    const sig = canonicalAnswer(questionsByKey[key], value);
+    if (!sig) return null;
+    const falseHit = (deduction?.provenFalse?.[key] || []).find(w => w?.sig === sig);
+    if (falseHit) return { kind: 'proven_false', citation: 'Suy luận điểm %', reason: falseHit.reason || 'Đáp án đã bị chứng minh Sai từ điểm %', sig };
+    const conflictHit = (deduction?.conflicted?.[key] || []).find(c => c?.sig === sig);
+    if (conflictHit) return { kind: 'conflicted', citation: 'Mâu thuẫn điểm %', reason: conflictHit.reason || 'Đáp án mâu thuẫn giữa các lượt nộp bài', sig };
+    if (existingDraft && !existingDraft.deleted && existingDraft.verify?.verdict === 'proven_wrong') {
+      const curSig = canonicalAnswer(questionsByKey[key], existingDraft.value);
+      if (curSig === sig) {
+        return { kind: 'stale_proven_wrong', citation: existingDraft.verify.citation || 'Suy luận điểm %', reason: existingDraft.verify.reason || 'Đáp án đã bị chứng minh Sai từ điểm %', sig };
+      }
+    }
+    return null;
+  }
+
+  // Đồng bộ & bỏ chốt ngay lập tức mọi đáp án bị chứng minh Sai / mâu thuẫn (kể cả đã chốt thủ công hay provenBy='math')
+  function reconcileDraftsWithDeduction(answers = {}, deduction = {}, options = {}) {
+    const questionsByKey = options.questionsByKey || {};
+    const nowIso = options.nowIso || new Date().toISOString();
+    const nextDraftFn = typeof options.nextDraft === 'function'
+      ? options.nextDraft
+      : ((old, d) => (d ? { ...d, rev: (Number(old?.rev) || 0) + 1 } : { deleted: true, rev: (Number(old?.rev) || 0) + 1, at: nowIso }));
+
+    const nextAnswers = { ...(answers || {}) };
+    const provenTrue = deduction?.provenTrue || {};
+    const provenFalse = deduction?.provenFalse || {};
+    const conflicted = deduction?.conflicted || {};
+
+    const auditEvents = [];
+    const changedKeys = [];
+    let newlyLocked = 0;
+    let newlyUnlocked = 0;
+    let newlyFlaggedWrong = 0;
+
+    const sigOf = (key, val) => (val ? canonicalAnswer(questionsByKey[key], val) : null);
+    const hasFalseHit = (key, sig) => (sig ? (provenFalse[key] || []).find(w => w?.sig === sig) || null : null);
+    const hasConflictHit = (key, sig) => (sig ? (conflicted[key] || []).find(c => c?.sig === sig) || null : null);
+
+    // 1) Bỏ chốt NGAY LẬP TỨC mọi đáp án trùng provenFalse, conflicted hoặc đang vừa locked vừa proven_wrong
+    const allKeys = new Set([
+      ...Object.keys(nextAnswers),
+      ...Object.keys(provenFalse),
+      ...Object.keys(conflicted)
+    ]);
+
+    for (const key of allKeys) {
+      const cur = nextAnswers[key];
+      if (!cur || cur.deleted) continue;
+      const curSig = sigOf(key, cur.value);
+      const falseHit = hasFalseHit(key, curSig);
+      const conflictHit = hasConflictHit(key, curSig);
+      const staleLockedWrong = !!(cur.verify?.verdict === 'proven_wrong' && (cur.locked || cur.provenBy === 'math' || cur.proofReason));
+
+      const altProof = provenTrue[key];
+      const altProofSig = altProof?.value ? (altProof.sig || sigOf(key, altProof.value)) : null;
+      const hasCleanDifferentProof = !!(
+        altProof?.value &&
+        altProofSig &&
+        altProofSig !== curSig &&
+        !hasFalseHit(key, altProofSig) &&
+        !hasConflictHit(key, altProofSig)
+      );
+      if (hasCleanDifferentProof) continue;
+
+      if (falseHit || conflictHit || staleLockedWrong) {
+        const reason = falseHit?.reason || conflictHit?.reason || cur.verify?.reason || 'Đáp án đã bị chứng minh Sai từ điểm %';
+        const citation = falseHit ? 'Suy luận điểm %' : conflictHit ? 'Mâu thuẫn điểm %' : (cur.verify?.citation || 'Suy luận điểm %');
+        const needsUpdate = !!(
+          cur.locked ||
+          cur.provenBy === 'math' ||
+          cur.proofReason ||
+          cur.verify?.verdict !== 'proven_wrong' ||
+          (falseHit && cur.verify?.reason !== reason) ||
+          (conflictHit && cur.verify?.reason !== reason)
+        );
+        if (!needsUpdate) continue;
+
+        const prev = JSON.parse(JSON.stringify(cur));
+        const unlocked = stripMathLockFields(cur);
+        unlocked.verify = {
+          verdict: 'proven_wrong',
+          confidence: 100,
+          citation,
+          reason,
+          at: nowIso
+        };
+        unlocked.at = nowIso;
+        const next = nextDraftFn(cur, unlocked);
+        nextAnswers[key] = next;
+        changedKeys.push(key);
+        auditEvents.push({ key, prev, next, by: 'math', action: 'unlock', at: nowIso, rev: next.rev, note: reason });
+        if (cur.locked) newlyUnlocked++;
+        newlyFlaggedWrong++;
+      }
+    }
+
+    // 2) Tự động chốt các câu được chứng minh 100% Đúng (không trùng sai, không mâu thuẫn, không bị proven_wrong trên cùng giá trị)
+    for (const [key, proof] of Object.entries(provenTrue)) {
+      if (!proof?.value) continue;
+      const proofSig = proof.sig || sigOf(key, proof.value);
+      if (!proofSig) continue;
+      if (hasFalseHit(key, proofSig) || hasConflictHit(key, proofSig)) continue;
+
+      const cur = nextAnswers[key];
+      const curSig = cur && !cur.deleted ? sigOf(key, cur.value) : null;
+
+      if (cur && !cur.deleted && curSig === proofSig && cur.verify?.verdict === 'proven_wrong') {
+        continue;
+      }
+      if (cur?.locked && curSig === proofSig && cur.provenBy === 'math' && cur.verify?.verdict !== 'proven_wrong') {
+        continue;
+      }
+
+      const prev = cur ? JSON.parse(JSON.stringify(cur)) : null;
+      const base = cur && !cur.deleted ? { ...cur } : {};
+      if (curSig !== proofSig || (base.verify && base.verify.verdict !== 'agree')) {
+        delete base.verify;
+      }
+      const next = nextDraftFn(cur, {
+        ...base,
+        value: proof.value,
+        by: cur?.by || 'user',
+        locked: true,
+        provenBy: 'math',
+        proofReason: proof.reason,
+        lockedAt: nowIso,
+        at: nowIso
+      });
+      nextAnswers[key] = next;
+      changedKeys.push(key);
+      auditEvents.push({ key, prev, next, by: 'math', action: 'lock', at: nowIso, rev: next.rev, note: proof.reason || '' });
+      newlyLocked++;
+    }
+
+    return {
+      answers: nextAnswers,
+      changedKeys: [...new Set(changedKeys)],
+      auditEvents,
+      newlyLocked,
+      newlyUnlocked,
+      newlyFlaggedWrong
+    };
+  }
+
+  function binaryEntropy(p) {
+    if (p <= 0 || p >= 1) return 0;
+    return -(p * Math.log2(p) + (1 - p) * Math.log2(1 - p));
+  }
+
+  function log2Comb(n, k) {
+    if (k < 0 || k > n) return 0;
+    if (k === 0 || k === n) return 0;
+    const kk = Math.min(k, n - k);
+    let acc = 0;
+    for (let i = 1; i <= kk; i++) acc += Math.log2(n - kk + i) - Math.log2(i);
+    return acc;
+  }
+
+  function poissonBinomialAtLeast(probs, thresholdCount) {
+    const n = probs.length;
+    if (n === 0) return 0;
+    if (thresholdCount <= 0) return 1;
+    if (thresholdCount > n) return 0;
+    const dp = new Float64Array(n + 1);
+    dp[0] = 1;
+    for (let i = 0; i < n; i++) {
+      const p = Math.max(0, Math.min(1, probs[i]));
+      for (let k = i + 1; k >= 1; k--) {
+        dp[k] = dp[k] * (1 - p) + dp[k - 1] * p;
+      }
+      dp[0] *= (1 - p);
+    }
+    let sum = 0;
+    for (let k = thresholdCount; k <= n; k++) sum += dp[k];
+    return Math.max(0, Math.min(1, sum));
+  }
+
+  function recommendProbe(attempts = [], questionsByKey = {}, drafts = {}, deduction = null, options = {}) {
+    const Q = core();
+    const qMap = {};
+    if (Array.isArray(questionsByKey)) {
+      for (const q of questionsByKey) {
+        if (q) qMap[Q ? Q.keyOf(q) : (q.questionId || q.question)] = q;
+      }
+    } else if (questionsByKey && typeof questionsByKey === 'object') {
+      Object.assign(qMap, questionsByKey);
+    }
+
+    const ded = (deduction && deduction.provenTrue) ? deduction : solveAttempts(attempts, { questionsByKey: qMap });
+    const provenTrue = ded.provenTrue || {};
+    const provenFalse = ded.provenFalse || {};
+    const suspicion = ded.suspicion || {};
+    const inconsistentSet = new Set(ded.inconsistentAttempts || []);
+
+    const allKeysSet = new Set(Object.keys(qMap));
+    for (const k of Object.keys(drafts || {})) allKeysSet.add(k);
+    for (const k of Object.keys(provenTrue)) allKeysSet.add(k);
+    for (const k of Object.keys(provenFalse)) allKeysSet.add(k);
+    for (const k of Object.keys(suspicion)) allKeysSet.add(k);
+    for (const att of (attempts || [])) {
+      for (const item of (att?.items || [])) {
+        if (item?.key) allKeysSet.add(item.key);
+      }
+    }
+
+    const isProvenKey = key => {
+      if (provenTrue[key]) return true;
+      const q = qMap[key];
+      if (q && Q && Q.status(q) === 'verified') return true;
+      return false;
+    };
+
+    const getDraftVal = key => {
+      const d = drafts?.[key];
+      if (!d || d.deleted) return null;
+      if (d.value && typeof d.value === 'object') return d.value;
+      if (d.choices || d.pairs || d.order || d.blanks) return d;
+      return null;
+    };
+
+    // Xây dựng các phương trình còn ẩn từ danh sách lượt nộp
+    const unresolvedEqs = [];
+    const keyToEqs = new Map();
+    for (let idx = 0; idx < (attempts || []).length; idx++) {
+      const att = attempts[idx];
+      if (!att || !Array.isArray(att.items) || !att.items.length) continue;
+      const eqId = att.id || `att-${idx + 1}`;
+      if (inconsistentSet.has(eqId)) continue;
+      const total = Number(att.total) || att.items.length;
+      const correct = Number.isInteger(att.correct) ? att.correct
+        : Number.isFinite(att.scorePct) ? Math.round((att.scorePct * total) / 100) : null;
+      if (correct === null || correct < 0 || correct > total) continue;
+
+      let knownTrue = 0;
+      const unknownKeys = [];
+      const seen = new Set();
+      for (const item of att.items) {
+        if (!item?.key) continue;
+        const sig = item.sig || canonicalAnswer(qMap[item.key], item.value);
+        if (!sig) continue;
+        const id = `${item.key}||${sig}`;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        if (provenTrue[item.key]?.sig === sig) {
+          knownTrue++;
+        } else if (provenTrue[item.key] && provenTrue[item.key].sig !== sig) {
+          continue;
+        } else if ((provenFalse[item.key] || []).some(w => w.sig === sig)) {
+          continue;
+        } else {
+          unknownKeys.push({ key: item.key, sig });
+        }
+      }
+      const rem = correct - knownTrue;
+      if (unknownKeys.length > 0 && rem > 0 && rem < unknownKeys.length) {
+        const eqInfo = { id: eqId, rem, size: unknownKeys.length, unknownKeys };
+        unresolvedEqs.push(eqInfo);
+        for (const u of unknownKeys) {
+          if (!keyToEqs.has(u.key)) keyToEqs.set(u.key, []);
+          keyToEqs.get(u.key).push(eqInfo);
+        }
+      }
+    }
+
+    const probByKey = new Map();
+    const metaByKey = new Map();
+
+    for (const key of allKeysSet) {
+      const q = qMap[key] || null;
+      const draft = drafts?.[key] || null;
+      const draftVal = getDraftVal(key);
+      const draftSig = draftVal ? canonicalAnswer(q, draftVal) : null;
+      const wrongs = provenFalse[key] || [];
+      const draftProvenWrong = !!(draftSig && wrongs.some(w => w.sig === draftSig));
+      const susp = suspicion[key] || null;
+      const math = q && draftVal ? verifyMath(q, draftVal) : null;
+      const mathConflict = !!(math && math.matchesDraft === false);
+      const criticDisagree = !!(draft?.verify && (draft.verify.verdict === 'disagree' || draft.verify.verdict === 'proven_wrong'));
+
+      let remainingOpts = null;
+      if (q) {
+        const type = Q ? Q.typeOf(q) : q.type;
+        if (type === 'multiplechoice' && q.selectionMode === 'single' && Array.isArray(q.options) && q.options.length >= 2) {
+          const wrongSigs = new Set(wrongs.map(w => w.sig));
+          remainingOpts = q.options.filter(o => !wrongSigs.has(canonicalAnswer(q, { choices: [o] }))).length;
+        }
+      }
+
+      let p;
+      if (isProvenKey(key)) {
+        p = 1.0;
+      } else if (draftProvenWrong) {
+        p = 0.0;
+      } else if (math && math.matchesDraft === true) {
+        p = 0.98;
+      } else if (mathConflict) {
+        p = 0.05;
+      } else {
+        const pEmp = susp ? Math.max(0.05, Math.min(0.95, (susp.avgCorrectPct ?? (100 - susp.score)) / 100)) : null;
+        let pDraft;
+        if (draft?.locked) {
+          pDraft = 0.95;
+        } else if (draft?.verify?.verdict === 'agree') {
+          const c = Math.max(0, Math.min(100, Number(draft.verify.confidence) || 85));
+          pDraft = 0.78 + 0.18 * (c / 100);
+        } else if (criticDisagree) {
+          pDraft = 0.22;
+        } else if (draftVal) {
+          const c = Math.max(0, Math.min(100, Number(draft?.confidence) || 65));
+          pDraft = 0.50 + 0.30 * (c / 100);
+        } else if (remainingOpts && remainingOpts > 0) {
+          pDraft = 1 / remainingOpts;
+        } else {
+          pDraft = 0.25;
+        }
+        if (pEmp !== null && draftVal) {
+          p = criticDisagree ? Math.min(pEmp, pDraft) : (0.6 * pEmp + 0.4 * pDraft);
+        } else {
+          p = pEmp !== null ? pEmp : pDraft;
+        }
+      }
+      probByKey.set(key, Math.max(0, Math.min(1, p)));
+      metaByKey.set(key, { draftProvenWrong, mathConflict, criticDisagree, remainingOpts, susp, p });
+    }
+
+    // Ước lượng xác suất đạt mốc an toàn >= 80% trên lượt thi 10 câu (Poisson-Binomial DP)
+    const attemptSize = Math.max(1, Number(options.attemptSize) || 10);
+    const passThreshold = Number.isFinite(options.passThreshold) ? options.passThreshold : 0.8;
+    const allKeys = [...allKeysSet];
+    let passProbs = [];
+    if (Array.isArray(options.activeKeys) && options.activeKeys.length) {
+      passProbs = options.activeKeys.map(k => probByKey.get(k) ?? 0.25);
+    } else if (allKeys.length <= attemptSize) {
+      passProbs = allKeys.map(k => probByKey.get(k) ?? 0.25);
+    } else if (allKeys.length > 0) {
+      let sumP = 0;
+      for (const k of allKeys) sumP += probByKey.get(k) ?? 0.25;
+      const avgP = sumP / allKeys.length;
+      passProbs = Array(attemptSize).fill(avgP);
+    }
+    const needCorrect = Math.ceil(passThreshold * passProbs.length);
+    const safePassProb = passProbs.length ? Math.round(poissonBinomialAtLeast(passProbs, needCorrect) * 10000) / 10000 : 0;
+
+    // Tính điểm lợi ích thông tin kỳ vọng (Expected Information Gain) cho các câu chưa chắc chắn
+    const scored = [];
+    let uncertainCount = 0;
+    for (const key of allKeys) {
+      if (isProvenKey(key)) continue;
+      uncertainCount++;
+      const meta = metaByKey.get(key);
+      const p = meta.p;
+      const hSelf = binaryEntropy(p);
+      const eqs = keyToEqs.get(key) || [];
+      let eqGain = 0;
+      let expectedUnlocks = 0;
+      for (const eq of eqs) {
+        const U = eq.size;
+        const r = eq.rem;
+        const hBefore = log2Comb(U, r);
+        const hIfTrue = r >= 1 ? log2Comb(U - 1, r - 1) : 0;
+        const hIfFalse = r <= U - 1 ? log2Comb(U - 1, r) : 0;
+        const pEq = r / U;
+        const deltaH = Math.max(0, hBefore - (pEq * hIfTrue + (1 - pEq) * hIfFalse));
+        eqGain += deltaH + (1 / Math.max(1, U - 1));
+        if (r === 1) expectedUnlocks += pEq * (U - 1);
+        if (r === U - 1) expectedUnlocks += (1 - pEq) * (U - 1);
+      }
+
+      const elimBonus = meta.remainingOpts === 2 ? 0.85 : 0;
+      const conflictBonus = (meta.draftProvenWrong ? 1.4 : 0) + (meta.mathConflict ? 1.2 : 0) + (meta.criticDisagree ? 0.9 : 0);
+      const suspBonus = meta.susp ? (meta.susp.score / 100) * 0.5 : 0;
+      const rawScore = eqGain * 1.4 + expectedUnlocks * 0.75 + eqs.length * 0.35 + hSelf * 0.6 + elimBonus + conflictBonus + suspBonus;
+      const score = Math.round(rawScore * 1000) / 1000;
+
+      const reasonsList = [];
+      if (meta.draftProvenWrong) reasonsList.push('Đáp án nháp đã bị chứng minh sai từ điểm %');
+      else if (meta.mathConflict) reasonsList.push('Đáp án nháp lệch công thức kiểm định');
+      else if (meta.criticDisagree) reasonsList.push('AI phản biện nghi sai');
+      if (eqs.length > 0) {
+        reasonsList.push(`Xuất hiện trong ${eqs.length} lượt chưa giải (kỳ vọng mở khóa ${expectedUnlocks.toFixed(1)} câu)`);
+      }
+      if (meta.remainingOpts === 2) reasonsList.push('Chỉ còn 2 phương án khả dĩ sau loại trừ');
+      if (!reasonsList.length) {
+        reasonsList.push(`Độ bất định cao (ước tính đúng ${Math.round(p * 100)}%), nên kiểm chứng ưu tiên`);
+      }
+
+      scored.push({
+        key,
+        score,
+        reason: reasonsList.join('; ')
+      });
+    }
+
+    scored.sort((a, b) => (b.score - a.score) || a.key.localeCompare(b.key));
+    const limit = Number.isFinite(options.limit) ? options.limit : 10;
+    const recommended = limit > 0 ? scored.slice(0, limit) : scored;
+
+    return {
+      recommended,
+      safePassProb,
+      uncertainCount
+    };
+  }
+
+  /* =========================================================================
+     4. BỘ CÔNG THỨC ĐA PHƯƠNG TIỆN V2 & KIỂM ĐỊNH XÁC ĐỊNH (CRC, Huffman, Nyquist/Shannon, Media, PCM, Trễ)
+     ========================================================================= */
+  const SUPERSCRIPT_MAP = { '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9' };
+
+  function normalizeSuperscripts(str) {
+    return String(str || '').replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, m => '^' + [...m].map(c => SUPERSCRIPT_MAP[c] || c).join(''));
+  }
+
+  function polynomialToBinary(expr) {
+    if (!expr) return '';
+    const cleaned = normalizeSuperscripts(expr)
+      .replace(/^[a-zA-Z]\s*\(\s*x\s*\)\s*=\s*/i, '')
+      .replace(/\s+/g, '')
+      .trim();
+    if (!cleaned) return '';
+    if (/^[01]+$/.test(cleaned)) return cleaned.replace(/^0+(?=[01])/, '');
+    if (cleaned === '0') return '0';
+    if (!/[xX]/.test(cleaned) && cleaned !== '1') return '';
+    const parts = cleaned.split('+').filter(Boolean);
+    if (!parts.length) return '';
+    const degrees = [];
+    for (const part of parts) {
+      if (part === '1') { degrees.push(0); continue; }
+      if (part === '0') continue;
+      const m = part.match(/^(?:1\*?)?[xX](?:\^(\d+))?$/);
+      if (!m) return '';
+      const deg = m[1] !== undefined ? Number(m[1]) : 1;
+      if (!Number.isInteger(deg) || deg < 0 || deg > 64) return '';
+      degrees.push(deg);
+    }
+    if (!degrees.length) return '0';
+    const maxDeg = Math.max(...degrees);
+    const bits = new Uint8Array(maxDeg + 1);
+    for (const d of degrees) bits[maxDeg - d] ^= 1;
+    return Array.from(bits).join('').replace(/^0+(?=[01])/, '');
+  }
+
+  function cleanBitsLong(raw, maxLen = 256) {
+    return String(raw || '').replace(/[^01]/g, '').slice(0, maxLen);
+  }
+
+  function parseBitsOrPoly(input) {
+    const s = String(input || '').trim();
+    if (!s) return '';
+    if (/[xX]/.test(s)) return polynomialToBinary(s);
+    return cleanBitsLong(s, 256);
+  }
+
+  function mod2Divide(dividendBits, genBits, recordSteps = false) {
+    const buf = dividendBits.split('').map(Number);
+    const g = genBits.split('').map(Number);
+    const gLen = g.length;
+    const deg = gLen - 1;
+    const steps = [];
+    const limit = buf.length - deg;
+    for (let i = 0; i < limit; i++) {
+      if (buf[i] === 1) {
+        const before = recordSteps ? buf.slice(i, i + gLen).join('') : '';
+        for (let j = 0; j < gLen; j++) buf[i + j] ^= g[j];
+        if (recordSteps) {
+          const after = buf.slice(i, i + gLen).join('');
+          steps.push({ pos: i, quotientBit: '1', window: before, generator: genBits, result: after });
+        }
+      }
+    }
+    const remainder = deg > 0 ? buf.slice(buf.length - deg).join('') : '';
+    return { remainder, steps };
+  }
+
+  function computeCRC(dataBits, generatorBits) {
+    const data = parseBitsOrPoly(dataBits);
+    const genRaw = parseBitsOrPoly(generatorBits);
+    const gen = genRaw.replace(/^0+(?=[01])/, '');
+    if (!data || !gen || gen.length < 2 || !gen.startsWith('1')) {
+      return {
+        dataBits: data,
+        generatorBits: gen,
+        degree: 0,
+        remainder: '',
+        transmitted: data,
+        valid: false,
+        steps: []
+      };
+    }
+    const degree = gen.length - 1;
+    const padded = data + '0'.repeat(degree);
+    const { remainder, steps } = mod2Divide(padded, gen, true);
+    const transmitted = data + remainder;
+    // Kiểm tra xem dataBits đầu vào có chia hết cho đa thức sinh hay không (syndrome === 0)
+    const syndrome = data.length >= gen.length ? mod2Divide(data, gen, false).remainder : data.padStart(degree, '0');
+    const valid = /^0+$/.test(syndrome);
+    return {
+      dataBits: data,
+      generatorBits: gen,
+      degree,
+      remainder,
+      transmitted,
+      valid,
+      steps
+    };
+  }
+
+  function buildHuffman(entries) {
+    const rawList = [];
+    if (entries instanceof Map) {
+      for (const [symbol, freq] of entries.entries()) rawList.push({ symbol: String(symbol), freq: Number(freq) });
+    } else if (Array.isArray(entries)) {
+      for (const item of entries) {
+        if (!item) continue;
+        if (Array.isArray(item)) {
+          rawList.push({ symbol: String(item[0]), freq: Number(item[1]) });
+        } else if (typeof item === 'object') {
+          const sym = item.symbol ?? item.char ?? item.label ?? item.key ?? item.name;
+          const fr = item.freq ?? item.prob ?? item.weight ?? item.count ?? item.value;
+          if (sym !== undefined) rawList.push({ symbol: String(sym), freq: Number(fr) });
+        }
+      }
+    } else if (entries && typeof entries === 'object') {
+      for (const [symbol, freq] of Object.entries(entries)) rawList.push({ symbol: String(symbol), freq: Number(freq) });
+    }
+
+    const filtered = rawList.filter(e => Number.isFinite(e.freq) && e.freq > 0);
+    if (!filtered.length) {
+      return { codes: {}, avgLength: 0, entropy: 0, efficiency: 0, fixedBits: 0, compressionRatio: 1, tree: null };
+    }
+
+    // Gộp các ký tự trùng tên nếu có
+    const mergedMap = new Map();
+    for (const e of filtered) {
+      mergedMap.set(e.symbol, (mergedMap.get(e.symbol) || 0) + e.freq);
+    }
+    const list = [...mergedMap.entries()].map(([symbol, freq], idx) => ({ symbol, freq, order: idx }));
+    const total = list.reduce((s, x) => s + x.freq, 0);
+
+    let seq = list.length;
+    const nodes = list.map(x => ({
+      symbol: x.symbol,
+      freq: x.freq,
+      prob: x.freq / total,
+      code: '',
+      left: null,
+      right: null,
+      _order: x.order
+    }));
+
+    const compareNodes = (a, b) => (a.freq - b.freq) || (a._order - b._order);
+
+    let rootNode;
+    if (nodes.length === 1) {
+      rootNode = nodes[0];
+      rootNode.code = '0';
+    } else {
+      const pq = [...nodes];
+      while (pq.length > 1) {
+        pq.sort(compareNodes);
+        const left = pq.shift();
+        const right = pq.shift();
+        pq.push({
+          symbol: null,
+          freq: left.freq + right.freq,
+          prob: left.prob + right.prob,
+          code: '',
+          left,
+          right,
+          _order: seq++
+        });
+      }
+      rootNode = pq[0];
+      const assignCodes = (node, prefix) => {
+        if (!node) return;
+        node.code = prefix;
+        if (node.left) assignCodes(node.left, prefix + '0');
+        if (node.right) assignCodes(node.right, prefix + '1');
+      };
+      assignCodes(rootNode, '');
+    }
+
+    const stripMeta = node => {
+      if (!node) return null;
+      return {
+        symbol: node.symbol,
+        freq: node.freq,
+        prob: node.prob,
+        code: node.code,
+        left: stripMeta(node.left),
+        right: stripMeta(node.right)
+      };
+    };
+
+    const codes = {};
+    let avgLength = 0;
+    let entropy = 0;
+    for (const leaf of nodes) {
+      codes[leaf.symbol] = leaf.code;
+      avgLength += leaf.prob * leaf.code.length;
+      if (leaf.prob > 0) entropy -= leaf.prob * Math.log2(leaf.prob);
+    }
+    const fixedBits = Math.max(1, Math.ceil(Math.log2(nodes.length)));
+    const efficiency = avgLength > 0 ? entropy / avgLength : 0;
+    const compressionRatio = avgLength > 0 ? fixedBits / avgLength : 1;
+
+    return {
+      codes,
+      avgLength,
+      entropy,
+      efficiency,
+      fixedBits,
+      compressionRatio,
+      tree: stripMeta(rootNode)
+    };
+  }
+
+  function formatBps(bps) {
+    if (!Number.isFinite(bps)) return '';
+    if (bps >= 1e9) return `${(bps / 1e9).toFixed(2)} Gbps`;
+    if (bps >= 1e6) return `${(bps / 1e6).toFixed(2)} Mbps`;
+    if (bps >= 1e3) return `${(bps / 1e3).toFixed(2)} kbps`;
+    return `${bps.toFixed(1)} bps`;
+  }
+
+  function formatBytesDisplay(bytes) {
+    if (!Number.isFinite(bytes)) return '';
+    if (bytes >= 1024 ** 3) return `${(bytes / (1024 ** 3)).toFixed(2)} GiB (${(bytes / 1e9).toFixed(2)} GB)`;
+    if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(2)} MiB (${(bytes / 1e6).toFixed(2)} MB)`;
+    if (bytes >= 1024) return `${(bytes / 1024).toFixed(2)} KiB (${(bytes / 1e3).toFixed(2)} KB)`;
+    return `${Math.round(bytes)} Bytes`;
+  }
+
+  function calcChannelCapacity({ bandwidthHz, levelsM, snrDb, snrLinear } = {}) {
+    const B = Number(bandwidthHz);
+    const validB = Number.isFinite(B) && B > 0;
+    const M = Number(levelsM);
+    const validM = Number.isFinite(M) && M > 0;
+
+    let lin = Number.isFinite(Number(snrLinear)) && snrLinear !== null && snrLinear !== '' && snrLinear !== undefined ? Number(snrLinear) : null;
+    let db = Number.isFinite(Number(snrDb)) && snrDb !== null && snrDb !== '' && snrDb !== undefined ? Number(snrDb) : null;
+    if (db !== null && lin === null) {
+      lin = Math.pow(10, db / 10);
+    } else if (lin !== null && db === null) {
+      db = lin > 0 ? 10 * Math.log10(lin) : -Infinity;
+    }
+
+    const nyquistBps = (validB && validM) ? 2 * B * Math.log2(M) : null;
+    const shannonBps = (validB && lin !== null && lin >= 0) ? B * Math.log2(1 + lin) : null;
+    let effectiveBps = null;
+    if (nyquistBps !== null && shannonBps !== null) effectiveBps = Math.min(nyquistBps, shannonBps);
+    else if (nyquistBps !== null) effectiveBps = nyquistBps;
+    else if (shannonBps !== null) effectiveBps = shannonBps;
+
+    const parts = [];
+    if (nyquistBps !== null) parts.push(`Nyquist: C = 2 * ${B} * log2(${M}) = ${formatBps(nyquistBps)}`);
+    if (shannonBps !== null) parts.push(`Shannon: C = ${B} * log2(1 + ${lin.toFixed(2)}) = ${formatBps(shannonBps)}`);
+    if (nyquistBps !== null && shannonBps !== null) parts.push(`Hiệu dụng: min = ${formatBps(effectiveBps)}`);
+
+    return {
+      nyquistBps,
+      shannonBps,
+      effectiveBps,
+      snrLinear: lin,
+      snrDb: db,
+      formula: parts.join('; ')
+    };
+  }
+
+  function calcMediaSize({ kind, width, height, bpp, fps, sampleRate, bitDepth, channels, durationSec } = {}) {
+    let mediaKind = String(kind || '').toLowerCase();
+    if (!mediaKind) {
+      if (Number(sampleRate) > 0 && !(Number(width) > 0)) mediaKind = 'audio';
+      else if (Number(fps) > 0) mediaKind = 'video';
+      else if (Number(width) > 0 && Number(height) > 0) mediaKind = 'image';
+    }
+
+    let bitrateBps = 0;
+    let totalBits = 0;
+    let formula = '';
+
+    if (mediaKind === 'audio') {
+      const fs = Number(sampleRate);
+      const bd = Number(bitDepth ?? bpp ?? 16);
+      const ch = Number(channels ?? 1);
+      const dur = durationSec !== undefined && durationSec !== null && durationSec !== '' ? Number(durationSec) : 1;
+      if (fs > 0 && bd > 0 && ch > 0 && dur > 0) {
+        bitrateBps = fs * bd * ch;
+        totalBits = bitrateBps * dur;
+        formula = `Audio: ${fs} Hz * ${bd} bit * ${ch} kênh * ${dur} s = ${totalBits} bit`;
+      }
+    } else if (mediaKind === 'video') {
+      const w = Number(width);
+      const h = Number(height);
+      const bd = Number(bpp ?? bitDepth ?? 24);
+      const rate = Number(fps ?? 30);
+      const dur = durationSec !== undefined && durationSec !== null && durationSec !== '' ? Number(durationSec) : 1;
+      if (w > 0 && h > 0 && bd > 0 && rate > 0 && dur > 0) {
+        bitrateBps = w * h * bd * rate;
+        totalBits = bitrateBps * dur;
+        formula = `Video: ${w} * ${h} * ${bd} bit * ${rate} fps * ${dur} s = ${totalBits} bit`;
+      }
+    } else if (mediaKind === 'image') {
+      const w = Number(width);
+      const h = Number(height);
+      const bd = Number(bpp ?? bitDepth ?? 24);
+      if (w > 0 && h > 0 && bd > 0) {
+        totalBits = w * h * bd;
+        const dur = Number(durationSec);
+        bitrateBps = Number.isFinite(dur) && dur > 0 ? totalBits / dur : 0;
+        formula = `Image: ${w} * ${h} * ${bd} bit = ${totalBits} bit`;
+      }
+    }
+
+    const totalBytes = totalBits / 8;
+    const totalKB = totalBytes / 1024;
+    const totalMB = totalBytes / (1024 * 1024);
+
+    return {
+      bitrateBps,
+      totalBits,
+      totalBytes,
+      totalKB,
+      totalMB,
+      formula
+    };
+  }
+
+  function parseNumberWithUnit(text, unitRegex) {
+    const m = text.match(unitRegex);
+    if (!m) return null;
+    const val = Number(String(m[1]).replace(',', '.'));
+    return Number.isFinite(val) ? { value: val, unit: (m[2] || '').toLowerCase(), raw: m[0] } : null;
+  }
+  function freqToHz(val, unit) {
+    if (/ghz/.test(unit)) return val * 1e9;
+    if (/mhz/.test(unit)) return val * 1e6;
+    if (/khz/.test(unit)) return val * 1e3;
+    return val;
+  }
+  function timeToSec(val, unit) {
+    if (/giờ|gio|hour|\bh\b/.test(unit)) return val * 3600;
+    if (/phút|phut|min/.test(unit)) return val * 60;
+    if (/ms/.test(unit)) return val / 1000;
+    return val;
+  }
+  function parseChoiceQuantity(text) {
+    const clean = String(text || '')
+      .replace(/(\d)\s+(?=\d{3}\b)/g, '$1')
+      .replace(/\b(\d{1,3})([,.])(\d{3})(?:\2(\d{3}))+\b/g, m => m.replace(/[,.]/g, ''))
+      .replace(/\b([1-9]\d{1,2}),(\d{3})(?!\d)/g, '$1$2')
+      .replace(/\b([1-9]\d{0,2})\.(000)(?!\d)/g, '$1$2');
+    const m = clean.match(/(\d+(?:[.,]\d+)?)\s*(ghz|mhz|khz|hz|gbps|mbps|kbps|bps|gbit\/s|mbit\/s|kbit\/s|bit\/s|gb\/s|mb\/s|kb\/s|b\/s|tib|gib|mib|kib|tb|gb|mb|kb|byte|bytes|bit|bits|db|ms|mức|muc|%|s\b|b\b)?/i);
+    if (!m) return null;
+    const val = Number(m[1].replace(',', '.'));
+    if (!Number.isFinite(val)) return null;
+    return { val, unit: (m[2] || '').toLowerCase(), rawUnit: m[2] || '' };
+  }
+  function matchesQuantity(optText, expectedVal, kind) {
+    if (kind === 'bits') {
+      const target = String(expectedVal || '').replace(/[^01]/g, '');
+      if (!target) return false;
+      const tokens = [...String(optText || '').matchAll(/\b([01](?:\s*[01])*)\b/g)].map(m => m[1].replace(/\s+/g, ''));
+      if (tokens.some(t => t === target)) return true;
+      if (/[xX]/.test(String(optText || ''))) {
+        const pBits = polynomialToBinary(optText);
+        const normTarget = target.replace(/^0+(?=[01])/, '');
+        if (pBits && pBits === normTarget) return true;
+      }
+      return false;
+    }
+    if (kind === 'poly') {
+      const target = String(expectedVal || '').replace(/[^01]/g, '').replace(/^0+(?=[01])/, '');
+      const pBits = polynomialToBinary(optText);
+      return !!pBits && pBits === target;
+    }
+
+    const q = parseChoiceQuantity(optText);
+    if (!q) return false;
+    let candidate = q.val;
+    if (kind === 'hz') candidate = freqToHz(q.val, q.unit || 'hz');
+    else if (kind === 'ms') {
+      if (q.unit === 's') candidate = q.val * 1000;
+      else candidate = q.val;
+    } else if (kind === 'bps') {
+      const u = q.unit;
+      const ru = q.rawUnit || '';
+      if (u === 'gbps' || u === 'gbit/s') candidate = q.val * 1e9;
+      else if (u === 'mbps' || u === 'mbit/s') candidate = q.val * 1e6;
+      else if (u === 'kbps' || u === 'kbit/s') candidate = q.val * 1e3;
+      else if (u === 'gb/s') candidate = ru.startsWith('GB') ? q.val * 8e9 : q.val * 1e9;
+      else if (u === 'mb/s') candidate = ru.startsWith('MB') ? q.val * 8e6 : q.val * 1e6;
+      else if (u === 'kb/s') candidate = ru.startsWith('KB') ? q.val * 8e3 : q.val * 1e3;
+      else if (u === 'bps' || u === 'b/s' || u === 'bit/s') candidate = q.val;
+    } else if (kind === 'bytes') {
+      const candidates = [q.val];
+      if (q.unit === 'kb' || q.unit === 'kib') candidates.push(q.val * 1024, q.val * 1000);
+      else if (q.unit === 'mb' || q.unit === 'mib') candidates.push(q.val * 1024 * 1024, q.val * 1e6);
+      else if (q.unit === 'gb' || q.unit === 'gib') candidates.push(q.val * (1024 ** 3), q.val * 1e9);
+      else if (q.unit === 'tb' || q.unit === 'tib') candidates.push(q.val * (1024 ** 4), q.val * 1e12);
+      else if (q.unit === 'bit' || q.unit === 'bits') candidates.push(q.val / 8);
+      return candidates.some(c => Math.abs(c - expectedVal) / Math.max(1, expectedVal) <= 0.03);
+    }
+    return Math.abs(candidate - expectedVal) / Math.max(1e-9, Math.abs(expectedVal)) <= 0.025;
+  }
+
+  function extractPolyExpressions(text) {
+    const s = normalizeSuperscripts(text);
+    const rx = /(?:[a-zA-Z]\s*\(\s*x\s*\)\s*=\s*)?((?:(?:x|X)(?:\s*\^\s*\d+)?|1)(?:\s*\+\s*(?:(?:x|X)(?:\s*\^\s*\d+)?|1))+)/g;
+    const out = [];
+    let m;
+    while ((m = rx.exec(s)) !== null) {
+      if (/[xX]/.test(m[1])) {
+        const bits = polynomialToBinary(m[1]);
+        if (bits && bits.length >= 2) out.push({ raw: m[1].trim(), bits, index: m.index });
+      }
+    }
+    return out;
+  }
+
+  function verifyMath(q, draftValue = null) {
+    if (!q?.question) return null;
+    const raw = q.question;
+    const f = fold(raw);
+    const Q = core();
+    const type = Q ? Q.typeOf(q) : q.type;
+    let computed = null, kind = '', formula = '', display = '';
+
+    // 0a. Kiểm định CRC (tìm phần dư / khung truyền từ dữ liệu + đa thức sinh)
+    if (/\bcrc\b|ma vong|da thuc sinh|kiem tra du vong/.test(f)) {
+      const polys = extractPolyExpressions(raw);
+      const bitMatches = [...raw.matchAll(/\b([01](?:\s*[01]){2,63})\b/g)]
+        .map(m => ({ bits: cleanBitsLong(m[1], 128), index: m.index }))
+        .filter(x => x.bits.length >= 3);
+
+      let dataBits = '';
+      let genBits = '';
+      const genLabelPoly = normalizeSuperscripts(raw).match(/(?:đa thức sinh|da thuc sinh|generator|chia cho|g\s*\(\s*x\s*\)|p\s*\(\s*x\s*\))\s*(?:=|là|la|:)?\s*((?:(?:x|X)(?:\s*\^\s*\d+)?|1)(?:\s*\+\s*(?:(?:x|X)(?:\s*\^\s*\d+)?|1))+)/i);
+      const genLabelBin = raw.match(/(?:đa thức sinh|da thuc sinh|generator|chia cho|\bg\b|\bp\b)\s*(?:=|là|la|:)?\s*([01](?:\s*[01]){1,31})\b/i);
+
+      if (genLabelPoly) {
+        genBits = polynomialToBinary(genLabelPoly[1]);
+      } else if (genLabelBin) {
+        genBits = cleanBitsLong(genLabelBin[1], 64);
+      }
+
+      if (bitMatches.length >= 1) {
+        if (!genBits && polys.length >= 1) {
+          genBits = polys[polys.length - 1].bits;
+          dataBits = bitMatches[0].bits;
+        } else if (!genBits && bitMatches.length >= 2) {
+          // Lấy chuỗi dài hơn làm dữ liệu, chuỗi ngắn hơn làm đa thức sinh
+          const sorted = [...bitMatches].sort((a, b) => b.bits.length - a.bits.length);
+          dataBits = sorted[0].bits;
+          genBits = sorted[1].bits;
+        } else if (genBits) {
+          const other = bitMatches.find(b => b.bits !== genBits) || bitMatches[0];
+          dataBits = other.bits;
+        }
+      } else if (polys.length >= 2) {
+        dataBits = polys[0].bits;
+        if (!genBits) genBits = polys[1].bits;
+      }
+
+      if (dataBits && genBits && genBits.length >= 2 && genBits.startsWith('1')) {
+        const crc = computeCRC(dataBits, genBits);
+        const wantsTransmitted = /khung truyen|chuoi truyen|tu ma truyen|ma gui|transmitted|gui di|sau khi them|ban tin truyen|du lieu truyen/.test(f);
+        computed = wantsTransmitted ? crc.transmitted : crc.remainder;
+        kind = 'bits';
+        formula = `CRC(${crc.dataBits} / ${crc.generatorBits}): dư = ${crc.remainder}, khung = ${crc.transmitted}`;
+        display = wantsTransmitted ? `${crc.transmitted} (dư ${crc.remainder})` : `${crc.remainder} (${binaryToPolynomial(crc.remainder)})`;
+      }
+    }
+
+    // 0b. Biểu diễn chuỗi nhị phân bằng đa thức (03. Tín hiệu tr.25-28)
+    if (computed === null && /da thuc/.test(f) && /nhi phan|tu ma|chuoi bit/.test(f) && !/\bcrc\b|da thuc sinh|chia|so du|phan du/.test(f)) {
+      const bitMatches = [...raw.matchAll(/\b([01](?:\s*[01]){2,31})\b/g)].map(m => cleanBits(m[1])).filter(b => b.length >= 3);
+      if (bitMatches.length === 1) {
+        const bits = bitMatches[0];
+        const poly = binaryToPolynomial(bits);
+        computed = bits.replace(/^0+(?=[01])/, '');
+        kind = 'poly';
+        formula = `${bits} -> ${poly}`;
+        display = poly;
+      }
+    }
+
+    // 1. Dung lượng kênh Nyquist (C = 2 * B * log2(M)) & Shannon-Hartley (C = B * log2(1 + SNR))
+    if (computed === null && /shannon|nyquist|dung luong kenh|channel capacity|toc do truyen toi da|toc do toi da|kenh khong nhieu|khong nhieu|noiseless/.test(f)) {
+      const bw = parseNumberWithUnit(raw, /(\d+(?:[.,]\d+)?)\s*(GHz|MHz|kHz|Hz)/i);
+      const levelsMatch = raw.match(/(\d+)\s*(?:mức|muc|levels?|trạng thái|trang thai)/i)
+        || raw.match(/\bM\s*=\s*(\d+)\b/);
+      const snrDbMatch = parseNumberWithUnit(raw, /(-?\d+(?:[.,]\d+)?)\s*dB/i);
+      const snrLinMatch = !snrDbMatch ? raw.match(/\b(?:snr|s\s*\/\s*n)\s*(?:=|là|la|bằng|bang)?\s*(\d+(?:[.,]\d+)?)\b/i) : null;
+
+      if (bw && (levelsMatch || snrDbMatch || snrLinMatch)) {
+        const B = freqToHz(bw.value, bw.unit);
+        const levelsM = levelsMatch ? Number(levelsMatch[1]) : undefined;
+        const snrDb = snrDbMatch ? snrDbMatch.value : undefined;
+        const snrLinear = snrLinMatch ? Number(snrLinMatch[1].replace(',', '.')) : undefined;
+        const cap = calcChannelCapacity({ bandwidthHz: B, levelsM, snrDb, snrLinear });
+
+        const asksShannon = /shannon/.test(f) && !/nyquist/.test(f);
+        const asksNyquist = /nyquist|khong nhieu|noiseless/.test(f) && !/shannon/.test(f);
+        let chosen = null;
+        if (asksShannon && cap.shannonBps !== null) chosen = cap.shannonBps;
+        else if (asksNyquist && cap.nyquistBps !== null) chosen = cap.nyquistBps;
+        else chosen = cap.effectiveBps;
+
+        if (chosen !== null) {
+          computed = chosen;
+          kind = 'bps';
+          formula = cap.formula;
+          display = formatBps(computed);
+        }
+      }
+    }
+
+    // 2. Định lý lấy mẫu Nyquist: tần số lấy mẫu tối thiểu fs >= 2 * fmax
+    if (computed === null && /nyquist|lay mau/.test(f) && !/dung luong|kich thuoc|bitrate|toc do bit|kenh|shannon|mb|kb|muc|level|toc do toi da/.test(f)) {
+      const freq = parseNumberWithUnit(raw, /(\d+(?:[.,]\d+)?)\s*(GHz|MHz|kHz|Hz)/i);
+      if (freq) {
+        const hz = freqToHz(freq.value, freq.unit);
+        if (/toi thieu|it nhat|tan so lay mau/.test(f) && !/tan so toi da|tan so lon nhat|fmax/.test(f)) {
+          computed = 2 * hz; kind = 'hz';
+          formula = `fs >= 2 * fmax = 2 * ${freq.raw}`;
+          display = computed >= 1000 ? `${+(computed / 1000).toFixed(3)} kHz` : `${computed} Hz`;
+        } else if (/tan so toi da|tan so lon nhat|fmax/.test(f)) {
+          computed = hz / 2; kind = 'hz';
+          formula = `fmax = fs / 2 = ${freq.raw} / 2`;
+          display = computed >= 1000 ? `${+(computed / 1000).toFixed(3)} kHz` : `${computed} Hz`;
+        }
+      }
+    }
+
+    // 3. SQNR lượng tử hóa: SNR (dB) = 6.02 * n + 1.76
+    if (computed === null && /snr|sqnr|nhieu luong tu|ti so tin hieu/.test(f) && !/shannon|bang thong|khz|mhz/.test(f)) {
+      const bits = parseNumberWithUnit(raw, /(\d+)\s*(bit|bít)/i);
+      if (bits && bits.value >= 1 && bits.value <= 32) {
+        computed = 6.02 * bits.value + 1.76; kind = 'db';
+        formula = `SNR = 6.02 * ${bits.value} + 1.76`;
+        display = `${computed.toFixed(2)} dB`;
+      }
+    }
+
+    // 4. Video không nén: tốc độ bit (bitrate) & dung lượng (W * H * bpp * fps * duration)
+    if (computed === null && /video|fps|khung hinh|frame|phim|clip/.test(f)) {
+      const res = raw.match(/(\d{2,5})\s*[x×*]\s*(\d{2,5})/i);
+      const fpsMatch = raw.match(/(\d+(?:[.,]\d+)?)\s*(?:fps|khung\s*hình\s*\/\s*(?:s|giây)|khung\s*\/\s*(?:s|giây)|frames?\s*\/\s*s|hình\s*\/\s*(?:s|giây))/i);
+      const fpsVal = fpsMatch ? Number(fpsMatch[1].replace(',', '.'))
+        : /\bpal\b/.test(f) ? 25
+        : /\bntsc\b/.test(f) ? 30
+        : /\bsecam\b/.test(f) ? 24
+        : null;
+      const bits = parseNumberWithUnit(raw, /(\d+)\s*(bit|bít|bpp)/i);
+      const bpp = bits ? bits.value : (/muc xam|grayscale|xam/.test(f) ? 8 : /rgba|32/.test(f) ? 32 : 24);
+      const dur = parseNumberWithUnit(raw, /(\d+(?:[.,]\d+)?)\s*(giờ|gio|phút|phut|giây|giay|sec|min|\bs\b)/i);
+      const asksBitrate = /bitrate|toc do bit|toc do du lieu|bang thong|bps|kbps|mbps|gbps/.test(f) && !/dung luong|kich thuoc/.test(f);
+
+      if (res && fpsVal > 0 && (asksBitrate || dur)) {
+        const w = Number(res[1]), h = Number(res[2]);
+        const sec = dur ? timeToSec(dur.value, dur.unit) : 1;
+        const sz = calcMediaSize({ kind: 'video', width: w, height: h, bpp, fps: fpsVal, durationSec: sec });
+        if (asksBitrate || !dur) {
+          computed = sz.bitrateBps; kind = 'bps';
+          formula = `Bitrate = ${w} * ${h} * ${bpp} bit * ${fpsVal} fps`;
+          display = formatBps(computed);
+        } else {
+          computed = sz.totalBytes; kind = 'bytes';
+          formula = `Size = ${w} * ${h} * ${bpp} bit * ${fpsVal} fps * ${dur.raw} / 8`;
+          display = formatBytesDisplay(computed);
+        }
+      }
+    }
+
+    // 5. Âm thanh không nén: dung lượng & tốc độ bit (fs * bits * channels [* duration])
+    if (computed === null && /am thanh|audio|wav|pcm|stereo|mono/.test(f) && /dung luong|kich thuoc|bao nhieu\s*(byte|kb|mb|gb|bit)|bitrate|toc do bit|toc do du lieu/.test(f)) {
+      const freq = parseNumberWithUnit(raw, /(\d+(?:[.,]\d+)?)\s*(kHz|Hz)/i);
+      const bits = parseNumberWithUnit(raw, /(\d+)\s*(bit|bít)/i);
+      const dur = parseNumberWithUnit(raw, /(\d+(?:[.,]\d+)?)\s*(giờ|gio|phút|phut|giây|giay|sec|min|\bs\b)/i);
+      const chMatch = raw.match(/(\d+)\s*(?:kênh|kenh|channels?)/i);
+      const ch = /stereo/.test(f) ? 2 : /mono/.test(f) ? 1 : chMatch ? Number(chMatch[1]) : 1;
+      const asksBitrate = /bitrate|toc do bit|toc do du lieu/.test(f) && !/dung luong|kich thuoc/.test(f);
+
+      if (freq && bits && (asksBitrate || dur)) {
+        const fs = freqToHz(freq.value, freq.unit);
+        const sec = dur ? timeToSec(dur.value, dur.unit) : 1;
+        const sz = calcMediaSize({ kind: 'audio', sampleRate: fs, bitDepth: bits.value, channels: ch, durationSec: sec });
+        if (asksBitrate || !dur) {
+          computed = sz.bitrateBps; kind = 'bps';
+          formula = `Bitrate = ${freq.raw} * ${bits.value} bit * ${ch} kênh`;
+          display = formatBps(computed);
+        } else {
+          computed = sz.totalBytes; kind = 'bytes';
+          formula = `Size = ${freq.raw} * ${bits.value} bit * ${ch} kênh * ${dur.raw} / 8`;
+          display = formatBytesDisplay(computed);
+        }
+      }
+    }
+
+    // 6. Dung lượng ảnh tĩnh không nén: W * H * bpp / 8
+    if (computed === null && /anh|hinh|pixel|diem anh|do phan giai|rgb|muc xam|grayscale/.test(f) && /dung luong|kich thuoc|bao nhieu\s*(byte|kb|mb|gb|bit)/.test(f) && !/video|fps|khung hinh/.test(f)) {
+      const res = raw.match(/(\d{2,5})\s*[x×*]\s*(\d{2,5})/i);
+      const bits = parseNumberWithUnit(raw, /(\d+)\s*(bit|bít|bpp)/i);
+      const colorsMatch = raw.match(/(\d+)\s*(?:màu|mau|mức xám|muc xam)/i);
+      let bpp = bits ? bits.value : null;
+      if (bpp === null) {
+        if (/rgba/.test(f)) bpp = 32;
+        else if (/rgb|mau that|true color/.test(f)) bpp = 24;
+        else if (/muc xam|grayscale/.test(f)) bpp = 8;
+        else if (/nhi phan|den trang/.test(f)) bpp = 1;
+        else if (colorsMatch && Number(colorsMatch[1]) >= 2) bpp = Math.ceil(Math.log2(Number(colorsMatch[1])));
+      }
+      if (res && bpp) {
+        const w = Number(res[1]), h = Number(res[2]);
+        const sz = calcMediaSize({ kind: 'image', width: w, height: h, bpp });
+        computed = sz.totalBytes; kind = 'bytes';
+        formula = `Size = ${w} * ${h} * ${bpp} bit / 8`;
+        display = formatBytesDisplay(computed);
+      }
+    }
+
+    // 7. Trễ truyền gói tin (Bài tập 03. Tín hiệu tr.14-15 & 04. Bài tập Đa phương tiện)
+    if (computed === null && /goi tin|goi/.test(f) && /byte/.test(f) && /(b\/s|bps|bit\/s)/.test(f)) {
+      const packs = [...raw.matchAll(/(\d+)\s*gói/gi)].map(m => Number(m[1]));
+      const pkgBytes = parseNumberWithUnit(raw, /(\d+(?:[.,]\d+)?)\s*(Byte|B\b)/i);
+      const rate = parseNumberWithUnit(raw, /(\d+(?:[.,]\d+)?)\s*(kbps|bps|b\/s|bit\/s)/i);
+      const txl = parseNumberWithUnit(raw, /(\d+(?:[.,]\d+)?)\s*ms/i);
+      const dist = parseNumberWithUnit(raw, /(\d+(?:[.,]\d+)?)\s*(km|m\b)/i);
+      if (packs.length && pkgBytes && rate) {
+        const bps = /kbps/i.test(rate.unit) ? rate.value * 1000 : rate.value;
+        const propMs = dist ? ((/km/i.test(dist.unit) ? dist.value * 1000 : dist.value) / 2e8) * 1000 : 0;
+        const procPerPkg = txl ? txl.value : 0;
+        const calcDir = n => ((n * pkgBytes.value * 8) / bps) * 1000 + propMs + procPerPkg * n;
+        const dirs = packs.map(calcDir);
+        const fullDuplex = /song cong toan phan|full[- ]?duplex/.test(f);
+        const halfDuplex = /ban song cong|half[- ]?duplex/.test(f);
+        if (dirs.length === 1 || fullDuplex || halfDuplex) {
+          computed = dirs.length === 1 ? dirs[0] : fullDuplex ? Math.max(...dirs) : dirs.reduce((a, b) => a + b, 0);
+          kind = 'ms';
+          formula = fullDuplex ? `Song công toàn phần: max(${dirs.map(d => d.toFixed(3) + 'ms').join(', ')})`
+            : halfDuplex ? `Bán song công: ${dirs.map(d => d.toFixed(3) + 'ms').join(' + ')}`
+            : `T = T_đồng_bộ + T_truyền_dẫn + T_xử_lý`;
+          display = `${computed.toFixed(3)} ms (${(computed / 1000).toFixed(4)} s)`;
+        }
+      }
+    }
+
+    // 8. Số lượng mẫu PCM trên khoảng [a, b] với bước lấy mẫu delta_t (03. Tín hiệu tr.29-30)
+    if (computed === null && /pcm/.test(f) && /bao nhieu gia tri mau|so luong mau|so mau/.test(f)) {
+      const iv = raw.match(/\[\s*(-?\d+(?:[.,]\d+)?)\s*[,;]\s*(-?\d+(?:[.,]\d+)?)\s*\]/);
+      const step = raw.match(/(?:lay mau|lấy mẫu|buoc|bước)[^0-9]{0,20}(\d+(?:[.,]\d+)?)/i);
+      if (iv && step) {
+        const a = Number(iv[1].replace(',', '.')), b = Number(iv[2].replace(',', '.'));
+        const dt = Number(step[1].replace(',', '.'));
+        if (dt > 0 && b > a) {
+          computed = Math.floor((b - a) / dt + 1e-9) + 1;
+          kind = 'count';
+          formula = `Số mẫu = (${b} - (${a})) / ${dt} + 1`;
+          display = `${computed} mẫu`;
+        }
+      }
+    }
+
+    // 9. Mã Hamming: số bit kiểm tra tối thiểu r thỏa 2^r >= m + r + 1
+    if (computed === null && /\bhamming\b/.test(f) && /bit kiem tra|bit du|bit chan le|so bit.*them|bao nhieu bit kiem tra/.test(f)) {
+      const mMatch = raw.match(/(\d+)\s*(?:bit\s*dữ\s*liệu|bit\s*du\s*lieu|bit\s*thông\s*tin|bit\s*thong\s*tin|bit)/i);
+      if (mMatch) {
+        const mBits = Number(mMatch[1]);
+        if (mBits >= 1 && mBits <= 1024) {
+          let r = 1;
+          while ((1 << r) < mBits + r + 1 && r < 20) r++;
+          computed = r;
+          kind = 'count';
+          formula = `2^${r} = ${1 << r} >= ${mBits} + ${r} + 1`;
+          display = `${r} bit kiểm tra`;
+        }
+      }
+    }
+
+    // 10. Truyền không đồng bộ (Asynchronous): hiệu suất khung start + data + parity + stop
+    if (computed === null && /khong dong bo|asynchronous/.test(f) && /start/.test(f) && /stop/.test(f)) {
+      const startM = raw.match(/(\d+)\s*(?:bit\s*)?start/i);
+      const stopM = raw.match(/(\d+(?:[.,]\d+)?)\s*(?:bit\s*)?stop/i);
+      const dataM = raw.match(/(\d+)\s*bit\s*(?:dữ liệu|du lieu|data|ký tự|ky tu)/i);
+      const parityM = raw.match(/(\d+)\s*(?:bit\s*)?(?:chẵn lẻ|chan le|parity)/i);
+      if (startM && stopM && dataM) {
+        const sb = Number(startM[1]);
+        const eb = Number(stopM[1].replace(',', '.'));
+        const db = Number(dataM[1]);
+        const pb = parityM ? Number(parityM[1]) : (/parity|chan le/.test(f) && !/khong.*parity|khong.*chan le/.test(f) ? 1 : 0);
+        const frameBits = sb + db + pb + eb;
+        if (/hieu suat|efficiency|%/.test(f)) {
+          computed = (db / frameBits) * 100;
+          kind = 'percent';
+          formula = `Hiệu suất = ${db} / (${sb} + ${db} + ${pb} + ${eb}) * 100%`;
+          display = `${computed.toFixed(2)}%`;
+        } else if (/tong so bit|bao nhieu bit/.test(f)) {
+          computed = frameBits;
+          kind = 'count';
+          formula = `Tổng bit/khung = ${sb} + ${db} + ${pb} + ${eb}`;
+          display = `${frameBits} bit`;
+        }
+      }
+    }
+
+    if (computed === null) return null;
+
+    let suggestedChoice = null;
+    if (type === 'multiplechoice' && Array.isArray(q.options)) {
+      const hits = q.options.filter(o => matchesQuantity(o, computed, kind));
+      if (hits.length === 1) suggestedChoice = hits[0];
+    }
+
+    let matchesDraft = null;
+    if (draftValue && suggestedChoice && type === 'multiplechoice') {
+      matchesDraft = (draftValue.choices || []).length === 1 && norm(draftValue.choices[0]) === norm(suggestedChoice);
+    } else if (draftValue && type === 'fill' && draftValue.blanks?.[0]) {
+      matchesDraft = matchesQuantity(draftValue.blanks[0], computed, kind);
+    }
+
+    return {
+      formula,
+      computed,
+      display,
+      kind,
+      suggestedChoice,
+      matchesDraft
+    };
+  }
+
+  /* =========================================================================
+     5. MÃ ĐƯỜNG (LINE CODING) & SINH DẠNG SÓNG SVG CHUẨN GIÁO TRÌNH
+     ========================================================================= */
+  const LINE_SCHEMES = [
+    { id: 'unipolar', label: 'Unipolar (NRZ)', rule: '1 = +V, 0 = 0V' },
+    { id: 'polar', label: 'Polar (NRZ-L)', rule: '1 = +V, 0 = -V' },
+    { id: 'bipolar', label: 'Bipolar (AMI)', rule: '0 = 0V, 1 đảo cực luân phiên (+V / -V)' },
+    { id: 'manchester', label: 'Manchester', rule: 'Giáo trình: 1 = +V -> -V, 0 = -V -> +V' },
+    { id: 'hdb3', label: 'HDB3', rule: 'Bipolar, 0000 -> 000V (số 1 lẻ) hoặc B00V (số 1 chẵn)' },
+    { id: 'nrzi', label: 'Polar NRZ-I', rule: 'Bit 1 đảo cực, Bit 0 giữ nguyên mức' },
+    { id: 'rz', label: 'Polar RZ', rule: '1 = +V -> 0, 0 = -V -> 0' },
+    { id: 'diff_manchester', label: 'Diff. Manchester', rule: '0 đảo đầu chu kỳ, 1 giữ đầu chu kỳ; luôn đảo giữa bit' }
+  ];
+
+  function cleanBits(raw) {
+    return String(raw || '').replace(/[^01]/g, '').slice(0, 32);
+  }
+
+  function encodeLineCode(rawBits, scheme = 'manchester', opts = {}) {
+    const bits = cleanBits(rawBits);
+    if (!bits) return [];
+    const manchesterMode = opts.manchesterMode || 'thomas'; // 'thomas' (Giáo trình HNUE) | 'ieee' (802.3)
+    const initPol = opts.initPol === -1 ? -1 : 1; // cực tính của xung 1 đầu tiên (mặc định +V)
+    const out = [];
+
+    if (scheme === 'unipolar') {
+      for (const b of bits) { const v = b === '1' ? 1 : 0; out.push({ bit: b, first: v, second: v, tag: '' }); }
+      return out;
+    }
+    if (scheme === 'polar') {
+      for (const b of bits) { const v = b === '1' ? 1 : -1; out.push({ bit: b, first: v, second: v, tag: '' }); }
+      return out;
+    }
+    if (scheme === 'bipolar') {
+      let nextPol = initPol;
+      for (const b of bits) {
+        if (b === '1') { out.push({ bit: b, first: nextPol, second: nextPol, tag: '' }); nextPol = -nextPol; }
+        else out.push({ bit: b, first: 0, second: 0, tag: '' });
+      }
+      return out;
+    }
+    if (scheme === 'manchester') {
+      const oneHiLo = manchesterMode !== 'ieee';
+      for (const b of bits) {
+        if (b === '1') out.push({ bit: b, first: oneHiLo ? 1 : -1, second: oneHiLo ? -1 : 1, tag: '' });
+        else out.push({ bit: b, first: oneHiLo ? -1 : 1, second: oneHiLo ? 1 : -1, tag: '' });
+      }
+      return out;
+    }
+    if (scheme === 'hdb3') {
+      let lastPol = -initPol; // để xung 1 đầu tiên mang cực initPol (+1)
+      let pulsesSinceV = 0;
+      let i = 0;
+      while (i < bits.length) {
+        if (bits.slice(i, i + 4) === '0000') {
+          if (pulsesSinceV % 2 === 1) {
+            // 000V: V cùng cực với xung cuối (vi phạm bipolar)
+            out.push({ bit: '0', first: 0, second: 0, tag: '' });
+            out.push({ bit: '0', first: 0, second: 0, tag: '' });
+            out.push({ bit: '0', first: 0, second: 0, tag: '' });
+            out.push({ bit: '0', first: lastPol, second: lastPol, tag: 'V' });
+          } else {
+            // B00V: B đảo cực (tuân luật bipolar), V cùng cực B (vi phạm bipolar)
+            const bPol = -lastPol;
+            lastPol = bPol;
+            out.push({ bit: '0', first: bPol, second: bPol, tag: 'B' });
+            out.push({ bit: '0', first: 0, second: 0, tag: '' });
+            out.push({ bit: '0', first: 0, second: 0, tag: '' });
+            out.push({ bit: '0', first: bPol, second: bPol, tag: 'V' });
+          }
+          pulsesSinceV = 0;
+          i += 4;
+        } else if (bits[i] === '1') {
+          lastPol = -lastPol;
+          pulsesSinceV++;
+          out.push({ bit: '1', first: lastPol, second: lastPol, tag: '' });
+          i++;
+        } else {
+          out.push({ bit: '0', first: 0, second: 0, tag: '' });
+          i++;
+        }
+      }
+      return out;
+    }
+    if (scheme === 'nrzi') {
+      let cur = initPol;
+      for (const b of bits) {
+        if (b === '1') cur = -cur;
+        out.push({ bit: b, first: cur, second: cur, tag: '' });
+      }
+      return out;
+    }
+    if (scheme === 'rz') {
+      for (const b of bits) out.push({ bit: b, first: b === '1' ? 1 : -1, second: 0, tag: '' });
+      return out;
+    }
+    if (scheme === 'diff_manchester') {
+      let level = initPol;
+      for (const b of bits) {
+        if (b === '0') level = -level; // đảo đầu bit với 0
+        const first = level;
+        level = -level; // luôn đảo giữa bit
+        out.push({ bit: b, first, second: level, tag: '' });
+      }
+      return out;
+    }
+    return out;
+  }
+
+  function normalizeLineLevel(v) {
+    if (typeof v === 'number') {
+      if (!Number.isFinite(v)) return 0;
+      return v > 0 ? 1 : v < 0 ? -1 : 0;
+    }
+    const s = String(v ?? '').trim().toLowerCase();
+    if (!s || s === '0' || s === '0v') return 0;
+    if (s === '+1' || s === '1' || s === '+' || s === '+v' || s === 'hi' || s === 'high') return 1;
+    if (s === '-1' || s === '-' || s === '-v' || s === 'lo' || s === 'low') return -1;
+    const num = Number(s);
+    if (Number.isFinite(num)) return num > 0 ? 1 : num < 0 ? -1 : 0;
+    return 0;
+  }
+
+  function decodeLineCode(levels, scheme = 'manchester', opts = {}) {
+    const warnings = [];
+    const sch = String(scheme || 'manchester').toLowerCase();
+    const validSchemes = new Set(LINE_SCHEMES.map(s => s.id));
+    if (!validSchemes.has(sch)) {
+      return { bits: '', warnings: [`Không hỗ trợ loại mã đường: ${sch}`], scheme: sch };
+    }
+    if (levels === null || levels === undefined) {
+      return { bits: '', warnings: [], scheme: sch };
+    }
+
+    const halfBitSchemes = new Set(['manchester', 'rz', 'diff_manchester']);
+    const manchesterMode = opts.manchesterMode || 'thomas';
+    const initPol = opts.initPol === -1 ? -1 : 1;
+
+    // Chuẩn hóa đầu vào thành danh sách cặp nửa chu kỳ [[first, second], ...]
+    let rawArr = levels;
+    if (typeof levels === 'string') {
+      rawArr = levels.trim().split(/[\s,;]+/).filter(Boolean);
+    }
+    if (!Array.isArray(rawArr) || !rawArr.length) {
+      return { bits: '', warnings: [], scheme: sch };
+    }
+
+    const cells = [];
+    const firstEl = rawArr[0];
+    if (firstEl && typeof firstEl === 'object' && !Array.isArray(firstEl) && ('first' in firstEl || 'second' in firstEl)) {
+      for (const c of rawArr) {
+        const a = normalizeLineLevel(c.first);
+        const b = 'second' in c ? normalizeLineLevel(c.second) : a;
+        cells.push([a, b]);
+      }
+    } else if (Array.isArray(firstEl)) {
+      for (const pair of rawArr) {
+        const a = normalizeLineLevel(pair[0]);
+        const b = pair.length > 1 ? normalizeLineLevel(pair[1]) : a;
+        cells.push([a, b]);
+      }
+    } else {
+      const flat = rawArr.map(normalizeLineLevel);
+      const useHalfBit = opts.halfBit === true || (opts.halfBit !== false && halfBitSchemes.has(sch));
+      if (useHalfBit) {
+        if (flat.length % 2 === 1) {
+          warnings.push('Số mức nửa chu kỳ bị lẻ, bỏ qua mức cuối cùng');
+        }
+        for (let i = 0; i + 1 < flat.length; i += 2) {
+          cells.push([flat[i], flat[i + 1]]);
+        }
+      } else {
+        for (const v of flat) cells.push([v, v]);
+      }
+    }
+
+    const outBits = [];
+    if (sch === 'unipolar') {
+      for (let i = 0; i < cells.length; i++) {
+        const [a, b] = cells[i];
+        if (a !== b) warnings.push(`Bit ${i + 1}: mã Unipolar không nên đổi mức giữa chu kỳ`);
+        if (a === 1) outBits.push('1');
+        else if (a === 0) outBits.push('0');
+        else {
+          warnings.push(`Bit ${i + 1}: mã Unipolar không sử dụng mức -V`);
+          outBits.push('0');
+        }
+      }
+    } else if (sch === 'polar') {
+      for (let i = 0; i < cells.length; i++) {
+        const [a, b] = cells[i];
+        if (a !== b) warnings.push(`Bit ${i + 1}: mã Polar (NRZ-L) không nên đổi mức giữa chu kỳ`);
+        if (a === 1) outBits.push('1');
+        else if (a === -1) outBits.push('0');
+        else {
+          warnings.push(`Bit ${i + 1}: mã Polar (NRZ-L) không sử dụng mức 0V`);
+          outBits.push('0');
+        }
+      }
+    } else if (sch === 'bipolar') {
+      let lastPol = 0;
+      for (let i = 0; i < cells.length; i++) {
+        const [a, b] = cells[i];
+        if (a !== b) warnings.push(`Bit ${i + 1}: mã Bipolar (AMI) không nên đổi mức giữa chu kỳ`);
+        if (a === 0) {
+          outBits.push('0');
+        } else {
+          if (lastPol !== 0 && a === lastPol) {
+            warnings.push(`Bit ${i + 1}: vi phạm luật đảo cực Bipolar (AMI) (${a > 0 ? '+V' : '-V'} lặp lại)`);
+          }
+          lastPol = a;
+          outBits.push('1');
+        }
+      }
+    } else if (sch === 'manchester') {
+      const oneHiLo = manchesterMode !== 'ieee';
+      for (let i = 0; i < cells.length; i++) {
+        const [a, b] = cells[i];
+        if (a === 1 && b === -1) outBits.push(oneHiLo ? '1' : '0');
+        else if (a === -1 && b === 1) outBits.push(oneHiLo ? '0' : '1');
+        else {
+          warnings.push(`Bit ${i + 1}: dạng sóng Manchester không hợp lệ (${a} -> ${b})`);
+          outBits.push(a >= b ? (oneHiLo ? '1' : '0') : (oneHiLo ? '0' : '1'));
+        }
+      }
+    } else if (sch === 'hdb3') {
+      const pulseLevels = cells.map(c => c[0]);
+      let lastPol = 0;
+      let lastVPol = 0;
+      for (let i = 0; i < cells.length; i++) {
+        const [a, b] = cells[i];
+        if (a !== b) warnings.push(`Bit ${i + 1}: mã HDB3 không nên đổi mức giữa chu kỳ`);
+        if (a === 0) {
+          outBits.push('0');
+          continue;
+        }
+        if (lastPol !== 0 && a === lastPol) {
+          // Vi phạm bipolar => xung V của cụm 000V hoặc B00V
+          if (i >= 3 && pulseLevels[i - 3] === 0 && pulseLevels[i - 2] === 0 && pulseLevels[i - 1] === 0) {
+            outBits.push('0'); // 000V -> 0000
+          } else if (i >= 3 && pulseLevels[i - 3] === a && pulseLevels[i - 2] === 0 && pulseLevels[i - 1] === 0) {
+            outBits[i - 3] = '0'; // B -> 0
+            outBits.push('0');    // V -> 0 (B00V -> 0000)
+          } else {
+            warnings.push(`Bit ${i + 1}: vi phạm bipolar không khớp mẫu HDB3 (000V hoặc B00V)`);
+            outBits.push('0');
+          }
+          if (lastVPol !== 0 && a === lastVPol) {
+            warnings.push(`Bit ${i + 1}: hai xung V liên tiếp cùng cực trong HDB3`);
+          }
+          lastVPol = a;
+        } else {
+          lastPol = a;
+          outBits.push('1');
+        }
+      }
+    } else if (sch === 'nrzi') {
+      let prev = initPol;
+      for (let i = 0; i < cells.length; i++) {
+        const [a, b] = cells[i];
+        if (a !== b) warnings.push(`Bit ${i + 1}: mã Polar NRZ-I không nên đổi mức giữa chu kỳ`);
+        if (a === 0) {
+          warnings.push(`Bit ${i + 1}: mã Polar NRZ-I không sử dụng mức 0V`);
+          outBits.push('0');
+        } else {
+          outBits.push(a !== prev ? '1' : '0');
+          prev = a;
+        }
+      }
+    } else if (sch === 'rz') {
+      for (let i = 0; i < cells.length; i++) {
+        const [a, b] = cells[i];
+        if (b !== 0) warnings.push(`Bit ${i + 1}: mã Polar RZ phải trở về mức 0 ở nửa sau chu kỳ`);
+        if (a === 1) outBits.push('1');
+        else if (a === -1) outBits.push('0');
+        else {
+          warnings.push(`Bit ${i + 1}: nửa đầu chu kỳ Polar RZ không hợp lệ (mức 0V)`);
+          outBits.push('0');
+        }
+      }
+    } else if (sch === 'diff_manchester') {
+      let prevEnd = initPol;
+      for (let i = 0; i < cells.length; i++) {
+        const [a, b] = cells[i];
+        if (a === 0 || b === 0 || a === b) {
+          warnings.push(`Bit ${i + 1}: Diff. Manchester phải đảo cực (+V/-V) ở giữa chu kỳ`);
+        }
+        outBits.push(a !== prevEnd ? '0' : '1');
+        prevEnd = b !== 0 ? b : (a !== 0 ? -a : prevEnd);
+      }
+    }
+
+    return {
+      bits: outBits.join(''),
+      warnings,
+      scheme: sch
+    };
+  }
+
+  function renderLineCodeSVG(rawBits, scheme = 'manchester', opts = {}) {
+    const cells = encodeLineCode(rawBits, scheme, opts);
+    if (!cells.length) return '';
+    const cellW = opts.cellW || 44;
+    const padL = 34, padR = 14, padT = 24, padB = 16;
+    const midY = padT + 26, amp = 18;
+    const width = padL + cells.length * cellW + padR;
+    const height = padT + 52 + padB;
+    const yOf = v => midY - v * amp;
+
+    const parts = [];
+    // Đường tham chiếu mức +V, 0, -V (Nordic Slate & Sapphire palette)
+    parts.push(`<line x1="${padL}" y1="${yOf(1)}" x2="${width - padR}" y2="${yOf(1)}" stroke="var(--qm-wave-grid, #E2E8F0)" stroke-dasharray="3 3" stroke-width="1"/>`);
+    parts.push(`<line x1="${padL}" y1="${yOf(0)}" x2="${width - padR}" y2="${yOf(0)}" stroke="var(--qm-wave-axis, #94A3B8)" stroke-width="1"/>`);
+    parts.push(`<line x1="${padL}" y1="${yOf(-1)}" x2="${width - padR}" y2="${yOf(-1)}" stroke="var(--qm-wave-grid, #E2E8F0)" stroke-dasharray="3 3" stroke-width="1"/>`);
+    parts.push(`<text x="${padL - 6}" y="${yOf(1) + 3}" text-anchor="end" font-size="10" font-family="ui-monospace,monospace" fill="var(--qm-wave-label, #475569)">+V</text>`);
+    parts.push(`<text x="${padL - 6}" y="${yOf(0) + 3}" text-anchor="end" font-size="10" font-family="ui-monospace,monospace" fill="var(--qm-wave-label, #475569)">0</text>`);
+    parts.push(`<text x="${padL - 6}" y="${yOf(-1) + 3}" text-anchor="end" font-size="10" font-family="ui-monospace,monospace" fill="var(--qm-wave-label, #475569)">-V</text>`);
+
+    // Lưới dọc chia chu kỳ bit và nhãn bit phía trên
+    let prevY = null;
+    const pathCmds = [];
+    const specialSegs = [];
+    cells.forEach((c, idx) => {
+      const x0 = padL + idx * cellW;
+      const xm = x0 + cellW / 2;
+      const x1 = x0 + cellW;
+      const y1 = yOf(c.first), y2 = yOf(c.second);
+
+      parts.push(`<line x1="${x0}" y1="${padT - 4}" x2="${x0}" y2="${height - padB + 4}" stroke="var(--qm-wave-grid, #E2E8F0)" stroke-width="1"/>`);
+      if (idx === cells.length - 1) parts.push(`<line x1="${x1}" y1="${padT - 4}" x2="${x1}" y2="${height - padB + 4}" stroke="var(--qm-wave-grid, #E2E8F0)" stroke-width="1"/>`);
+      const lblFill = c.tag === 'V'
+        ? 'var(--qm-wave-vermilion, #E11D48)'
+        : c.tag === 'B'
+          ? 'var(--qm-wave-matcha, #059669)'
+          : 'var(--qm-wave-ink, #0F172A)';
+      parts.push(`<text x="${xm}" y="14" text-anchor="middle" font-size="11.5" font-weight="700" font-family="ui-monospace,monospace" fill="${lblFill}">${c.bit}${c.tag ? `(${c.tag})` : ''}</text>`);
+
+      if (prevY === null) pathCmds.push(`M ${x0} ${y1}`);
+      else if (prevY !== y1) pathCmds.push(`L ${x0} ${y1}`);
+      pathCmds.push(`L ${xm} ${y1}`);
+      if (y1 !== y2) pathCmds.push(`L ${xm} ${y2}`);
+      pathCmds.push(`L ${x1} ${y2}`);
+      prevY = y2;
+
+      if (c.tag === 'V' || c.tag === 'B') {
+        const col = c.tag === 'V' ? 'var(--qm-wave-vermilion, #E11D48)' : 'var(--qm-wave-matcha, #059669)';
+        specialSegs.push(`<line x1="${x0}" y1="${y1}" x2="${x1}" y2="${y2}" stroke="${col}" stroke-width="3"/>`);
+      }
+    });
+
+    parts.push(`<path d="${pathCmds.join(' ')}" fill="none" stroke="var(--qm-wave-ink, #0F172A)" stroke-width="2.2" stroke-linejoin="miter" stroke-linecap="square"/>`);
+    parts.push(...specialSegs);
+
+    return `<svg class="qm-wave-svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="Dạng sóng ${scheme} cho ${rawBits}">${parts.join('')}</svg>`;
+  }
+
+  function detectLineCodeQuestion(q) {
+    if (!q?.question) return null;
+    const text = [q.question, ...(q.options || [])].join(' ');
+    const f = fold(text);
+    if (!/(ma duong|line cod|unipolar|polar|bipolar|manchester|hdb3|nrz|pseudoternary|xung vuong|dang song|pcm)/.test(f)) return null;
+    const bitMatches = [...q.question.matchAll(/\b([01](?:\s*[01]){3,31})\b/g)].map(m => cleanBits(m[1])).filter(b => b.length >= 4);
+    if (!bitMatches.length) return null;
+    const bits = bitMatches.sort((a, b) => b.length - a.length)[0];
+    const schemes = [];
+    if (/unipolar/.test(f)) schemes.push('unipolar');
+    if (/\bpolar\b|nrz-?l/.test(f) && !/unipolar|bipolar/.test(f.replace(/polar/g, ''))) schemes.push('polar');
+    else if (/\bpolar\b|nrz-?l/.test(f)) schemes.push('polar');
+    if (/bipolar|\bami\b/.test(f)) schemes.push('bipolar');
+    if (/diff.*manchester|manchester vi sai/.test(f)) schemes.push('diff_manchester');
+    if (/manchester/.test(f) && !schemes.includes('manchester')) schemes.push('manchester');
+    if (/hdb3/.test(f)) schemes.push('hdb3');
+    if (/nrz-?i/.test(f)) schemes.push('nrzi');
+    if (/\brz\b/.test(f)) schemes.push('rz');
+    const unique = [...new Set(schemes)];
+    return { bits, schemes: unique.length ? unique : ['unipolar', 'polar', 'bipolar', 'manchester', 'hdb3'] };
+  }
+
+  function binaryToPolynomial(rawBits) {
+    const bits = cleanBits(rawBits);
+    if (!bits) return '';
+    const terms = [];
+    const n = bits.length;
+    for (let i = 0; i < n; i++) {
+      if (bits[i] !== '1') continue;
+      const deg = n - 1 - i;
+      if (deg === 0) terms.push('1');
+      else if (deg === 1) terms.push('x');
+      else terms.push(`x^${deg}`);
+    }
+    return terms.length ? terms.join(' + ') : '0';
+  }
+
+  /* =========================================================================
+     6. PHÂN CỤM HỌ CÂU HỎI BIẾN THỂ & PHÁT HIỆN ĐIỂM BẤT THƯỜNG (Question Family Clustering)
+     ========================================================================= */
+  function hashFnv1a(str) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 0x01000193);
+    }
+    return (h >>> 0).toString(16).padStart(8, '0');
+  }
+
+  function maskQuestionStem(raw) {
+    let s = String(raw || '').replace(/\s+/g, ' ').trim().replace(/^(?:câu|lần)\s*\d+[\s:.-]*/i, '');
+    if (!s) return '';
+
+    // Bảo vệ các mã chuẩn kỹ thuật có chứa số (vd: IEEE 802.3, MPEG-2, H.264, G.711, ISO 9660)
+    const protectedTokens = [];
+    s = s.replace(/\b(?:IEEE|ISO|ITU|RFC|MPEG|JPEG|H|G)\s*[.-]?\s*\d+(?:\.\d+)*\b/gi, m => {
+      const idx = protectedTokens.length;
+      protectedTokens.push(m);
+      return `__QMTECH${idx}__`;
+    });
+
+    // 1. Khoảng toán học [a, b] hoặc [a; b]
+    s = s.replace(/\[\s*-?\d+(?:[.,]\d+)?\s*[,;]\s*-?\d+(?:[.,]\d+)?\s*\]/g, '{INTERVAL}');
+    // 2. Độ phân giải WxH
+    s = s.replace(/\b\d{2,5}\s*[x×*]\s*\d{2,5}\b/gi, '{RES}');
+    // 3. Đa thức nhị phân (x^3 + x + 1, x³ + x + 1, ...)
+    s = s.replace(/(?:(?:x|X)(?:\s*\^\s*\d+|[⁰¹²³⁴⁵⁶⁷⁸⁹]+)?|1)(?:\s*\+\s*(?:(?:x|X)(?:\s*\^\s*\d+|[⁰¹²³⁴⁵⁶⁷⁸⁹]+)?|1))+/g, m => (/[xX]/.test(m) ? '{POLY}' : m));
+    // 4. Chuỗi bit (từ 4 bit trở lên, kể cả ngăn cách bằng khoảng trắng)
+    s = s.replace(/\b[01](?:\s*[01]){3,}\b/g, '{BITS}');
+    // 5. Ký hiệu khoa học (2 * 10^8, 1.5e6)
+    s = s.replace(/(^|[\s(=:[\],;])-?\d+(?:[.,]\d+)?\s*(?:[*×x]\s*10\s*(?:\^\s*[+-]?\d+|[⁰¹²³⁴⁵⁶⁷⁸⁹]+)|e[+-]?\d+)/gi, '$1{NUM}');
+    // 6. Tham số số đứng độc lập (hoặc gắn trực tiếp đơn vị đo) nhưng giữ nguyên mã như HDB3, MP3, UTF-8, 3D
+    s = s.replace(/(^|[\s(=:[\],;])(-?\d+(?:[.,]\d+)?)(?=(?:\s*(?:ghz|mhz|khz|hz|gbps|mbps|kbps|bps|b\/s|bit\/s|gib|mib|kib|gb|mb|kb|bytes?|bits?|bpp|fps|ms|db|km|m\b|s\b|sec|min|h\b|%))?(?:[^a-zA-Z0-9_.{}]|$))/gi, '$1{NUM}');
+
+    // Khôi phục mã kỹ thuật
+    s = s.replace(/__QMTECH(\d+)__/g, (_, i) => protectedTokens[Number(i)] || '');
+    return s.replace(/\s+/g, ' ').trim();
+  }
+
+  function classifyAnswerFormat(preview) {
+    const s = String(preview || '').trim();
+    if (!s) return 'empty';
+    if (/[xX](?:\s*\^\s*\d+|[⁰¹²³⁴⁵⁶⁷⁸⁹]+)?\s*\+/.test(s) || /^[xX](?:\s*\^\s*\d+|[⁰¹²³⁴⁵⁶⁷⁸⁹]+)$/.test(s)) return 'poly';
+    if (/^[01](?:\s*[01]){2,}$/.test(s)) return 'bits';
+    const q = parseChoiceQuantity(s);
+    if (q) {
+      const rest = s.replace(/(\d+(?:[.,]\d+)?)\s*(ghz|mhz|khz|hz|gbps|mbps|kbps|bps|gbit\/s|mbit\/s|kbit\/s|bit\/s|gb\/s|mb\/s|kb\/s|b\/s|tib|gib|mib|kib|tb|gb|mb|kb|byte|bytes|bit|bits|db|ms|mức|muc|%|s\b|b\b)?/i, '').trim();
+      if (rest.length <= 12) {
+        const u = q.unit;
+        if (/^(ghz|mhz|khz|hz)$/.test(u)) return 'hz';
+        if (/^(gbps|mbps|kbps|bps|gbit\/s|mbit\/s|kbit\/s|bit\/s|gb\/s|mb\/s|kb\/s|b\/s)$/.test(u)) return 'bps';
+        if (/^(tib|gib|mib|kib|tb|gb|mb|kb|byte|bytes|b)$/.test(u)) return 'bytes';
+        if (/^(bit|bits)$/.test(u)) return 'bitcount';
+        if (u === 'db') return 'db';
+        if (u === 'ms' || u === 's') return 'time';
+        if (u === '%') return 'percent';
+        if (!u) return 'number';
+      }
+    }
+    return 'text';
+  }
+
+  function clusterQuestionFamilies(questions = [], drafts = {}, options = {}) {
+    const Q = core();
+    const minSize = Number.isFinite(options.minSize) ? Math.max(1, options.minSize) : 2;
+    const entries = [];
+    if (Array.isArray(questions)) {
+      for (const q of questions) {
+        if (!q || !q.question) continue;
+        const key = q._key || (Q ? Q.keyOf(q) : (q.questionId ? `id:${q.questionId}` : `${q.type || 'mc'}:${norm(q.question)}`));
+        entries.push({ key, q });
+      }
+    } else if (questions && typeof questions === 'object') {
+      for (const [key, q] of Object.entries(questions)) {
+        if (!q || !q.question) continue;
+        entries.push({ key, q });
+      }
+    }
+
+    const groups = new Map();
+    for (const { key, q } of entries) {
+      const type = Q ? Q.typeOf(q) : (q.type || 'multiplechoice');
+      const template = maskQuestionStem(q.question);
+      const signature = `${type}|${fold(template).replace(/[^a-z0-9{}\s]/g, ' ').replace(/\s+/g, ' ').trim()}`;
+      if (!groups.has(signature)) {
+        groups.set(signature, { signature, template, members: [] });
+      }
+      groups.get(signature).members.push({ key, q });
+    }
+
+    const families = [];
+    const keyToFamily = {};
+
+    for (const grp of groups.values()) {
+      if (grp.members.length < minSize) continue;
+      const id = `fam-${hashFnv1a(grp.signature)}`;
+      const keys = grp.members.map(m => m.key);
+
+      // Xác định chủ đề phổ biến nhất trong họ
+      const topicCounts = new Map();
+      for (const { q } of grp.members) {
+        const t = (Q ? Q.cleanTopic(q.learningBit) : String(q.learningBit || '').trim()) || (Q ? Q.topicKeyOf(q) : '');
+        if (t) topicCounts.set(t, (topicCounts.get(t) || 0) + 1);
+      }
+      let topic = '';
+      let bestTopicCount = 0;
+      for (const [t, c] of topicCounts.entries()) {
+        if (c > bestTopicCount) { bestTopicCount = c; topic = t; }
+      }
+
+      // Phát hiện các bất thường trong họ câu hỏi
+      const anomalyMap = new Map(); // key -> Set<reason>
+      const addAnomaly = (key, reason) => {
+        if (!anomalyMap.has(key)) anomalyMap.set(key, new Set());
+        anomalyMap.get(key).add(reason);
+      };
+
+      const memberInfo = [];
+      const exactStemMap = new Map();
+
+      for (const { key, q } of grp.members) {
+        const draft = drafts?.[key] || null;
+        let ansVal = null;
+        if (draft && !draft.deleted) {
+          if (draft.value && typeof draft.value === 'object') ansVal = draft.value;
+          else if (draft.choices || draft.pairs || draft.order || draft.blanks) ansVal = draft;
+        }
+        if (!ansVal && Q) ansVal = Q.answerValueOf(q);
+
+        const canon = ansVal ? canonicalAnswer(q, ansVal) : null;
+        const preview = ansVal ? formatAnswerPreview(q, ansVal) : '';
+        const fmt = classifyAnswerFormat(preview);
+        const math = ansVal ? verifyMath(q, ansVal) : null;
+
+        if (math && math.matchesDraft === false) {
+          addAnomaly(key, `Đáp án lệch công thức kiểm định (${math.display})`);
+        }
+        if (draft && !draft.deleted && draft.verify) {
+          if (draft.verify.verdict === 'proven_wrong') {
+            addAnomaly(key, 'Đáp án đã bị chứng minh sai từ điểm %');
+          } else if (draft.verify.verdict === 'disagree') {
+            addAnomaly(key, 'AI phản biện nghi sai trong họ câu hỏi');
+          }
+        }
+
+        const exactKey = fold(q.question);
+        if (!exactStemMap.has(exactKey)) exactStemMap.set(exactKey, []);
+        exactStemMap.get(exactKey).push({ key, canon });
+
+        memberInfo.push({ key, canon, fmt });
+      }
+
+      // Kiểm tra câu trùng nguyên văn đề bài nhưng có đáp án khác nhau
+      for (const sameStem of exactStemMap.values()) {
+        const answered = sameStem.filter(x => x.canon);
+        if (answered.length < 2) continue;
+        const counts = new Map();
+        for (const x of answered) counts.set(x.canon, (counts.get(x.canon) || 0) + 1);
+        if (counts.size < 2) continue;
+        let topCanon = null, topCount = 0, tied = false;
+        for (const [c, n] of counts.entries()) {
+          if (n > topCount) { topCount = n; topCanon = c; tied = false; }
+          else if (n === topCount) { tied = true; }
+        }
+        for (const x of answered) {
+          if (tied || x.canon !== topCanon) {
+            addAnomaly(x.key, 'Trùng nguyên văn đề bài nhưng khác đáp án trong cùng họ câu hỏi');
+          }
+        }
+      }
+
+      // Kiểm tra lệch định dạng / đơn vị đáp án so với đa số (khi họ có >= 3 câu đã trả lời)
+      const answeredFormats = memberInfo.filter(x => x.fmt !== 'empty');
+      if (answeredFormats.length >= 3) {
+        const fmtCounts = new Map();
+        for (const x of answeredFormats) fmtCounts.set(x.fmt, (fmtCounts.get(x.fmt) || 0) + 1);
+        let majorFmt = null, majorCount = 0;
+        for (const [fKey, c] of fmtCounts.entries()) {
+          if (c > majorCount) { majorCount = c; majorFmt = fKey; }
+        }
+        if (majorFmt && majorCount >= 2 && (majorCount / answeredFormats.length) >= 0.6) {
+          for (const x of answeredFormats) {
+            if (x.fmt !== majorFmt) {
+              addAnomaly(x.key, `Định dạng hoặc đơn vị đáp án (${x.fmt}) khác với đa số câu cùng họ (${majorFmt})`);
+            }
+          }
+        }
+      }
+
+      const anomalies = [];
+      for (const [k, reasonsSet] of anomalyMap.entries()) {
+        anomalies.push({ key: k, reason: [...reasonsSet].join('; ') });
+      }
+
+      for (const k of keys) keyToFamily[k] = id;
+      families.push({
+        id,
+        signature: grp.signature,
+        template: grp.template,
+        count: keys.length,
+        keys,
+        topic,
+        anomalies
+      });
+    }
+
+    families.sort((a, b) => {
+      const aMulti = a.count > 1 ? 1 : 0;
+      const bMulti = b.count > 1 ? 1 : 0;
+      if (bMulti !== aMulti) return bMulti - aMulti;
+      if (b.anomalies.length !== a.anomalies.length) return b.anomalies.length - a.anomalies.length;
+      if (b.count !== a.count) return b.count - a.count;
+      return a.id.localeCompare(b.id);
+    });
+
+    return { families, keyToFamily };
+  }
+
+  /* =========================================================================
+     7. DOMAIN GUARDS V3 (Bẫy câu chữ, Lệch đơn vị, Điền từ, Toàn vẹn cấu trúc, Gần trùng)
+     ========================================================================= */
+  const TRAP_RULES = [
+    { kind: 'duplex', folded: 'song cong toan phan' },
+    { kind: 'duplex', folded: 'ban song cong' },
+    { kind: 'duplex', folded: 'full-duplex' },
+    { kind: 'duplex', folded: 'half-duplex' },
+    { kind: 'duplex', folded: 'don cong' },
+    { kind: 'duplex', folded: 'song cong' },
+    { kind: 'duplex', folded: 'simplex' },
+    { kind: 'negation', folded: 'khong phai' },
+    { kind: 'negation', folded: 'khong dung' },
+    { kind: 'negation', folded: 'khong chinh xac' },
+    { kind: 'negation', folded: 'khong thuoc' },
+    { kind: 'negation', folded: 'khong bao gom' },
+    { kind: 'negation', folded: 'ngoai tru' },
+    { kind: 'negation', folded: 'sai', excludeBefore: 'vi' },
+    { kind: 'extremum', folded: 'be nhat' },
+    { kind: 'extremum', folded: 'nho nhat' },
+    { kind: 'extremum', folded: 'lon nhat' },
+    { kind: 'extremum', folded: 'thap nhat' },
+    { kind: 'extremum', folded: 'cao nhat' }
+  ];
+
+  function foldCharMap(str) {
+    // Ánh xạ từng ký tự sau khi bỏ dấu & hạ chữ thường về vị trí gốc trong str
+    const foldedChars = [];
+    const origStarts = [];
+    const origEnds = [];
+    for (let i = 0; i < str.length; i++) {
+      const ch = str[i];
+      const mapped = ch.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+      for (let j = 0; j < mapped.length; j++) {
+        foldedChars.push(mapped[j]);
+        origStarts.push(i);
+        origEnds.push(i + 1);
+      }
+    }
+    return { folded: foldedChars.join(''), origStarts, origEnds };
+  }
+
+  function isWordChar(ch) {
+    return !!ch && /[a-z0-9_]/i.test(ch);
+  }
+
+  function detectTrapPhrases(text) {
+    const raw = String(text || '');
+    if (!raw.trim()) return { hasTrap: false, matches: [] };
+    const { folded, origStarts, origEnds } = foldCharMap(raw);
+    const occupied = new Uint8Array(raw.length);
+    const matches = [];
+
+    for (const rule of TRAP_RULES) {
+      const needle = rule.folded;
+      let pos = 0;
+      while (pos <= folded.length - needle.length) {
+        const idx = folded.indexOf(needle, pos);
+        if (idx === -1) break;
+        pos = idx + 1;
+
+        const before = idx > 0 ? folded[idx - 1] : '';
+        const after = idx + needle.length < folded.length ? folded[idx + needle.length] : '';
+        if (isWordChar(before) || isWordChar(after)) continue;
+
+        if (rule.excludeBefore) {
+          const prevSlice = folded.slice(Math.max(0, idx - rule.excludeBefore.length - 3), idx).trimEnd();
+          if (prevSlice.endsWith(rule.excludeBefore)) {
+            const preIdx = prevSlice.length - rule.excludeBefore.length - 1;
+            if (preIdx < 0 || !isWordChar(prevSlice[preIdx])) continue;
+          }
+        }
+
+        const origStart = origStarts[idx];
+        const origEnd = origEnds[idx + needle.length - 1];
+        let overlaps = false;
+        for (let k = origStart; k < origEnd; k++) {
+          if (occupied[k]) { overlaps = true; break; }
+        }
+        if (overlaps) continue;
+        for (let k = origStart; k < origEnd; k++) occupied[k] = 1;
+
+        matches.push({
+          phrase: raw.slice(origStart, origEnd),
+          kind: rule.kind,
+          index: origStart,
+          length: origEnd - origStart
+        });
+      }
+    }
+
+    matches.sort((a, b) => a.index - b.index);
+    return { hasTrap: matches.length > 0, matches };
+  }
+
+  function unwrapDraftValue(draftValue) {
+    if (!draftValue) return null;
+    if (typeof draftValue === 'string') return { blanks: [draftValue] };
+    if (typeof draftValue === 'object') {
+      if (draftValue.deleted) return null;
+      if (draftValue.value && typeof draftValue.value === 'object') return draftValue.value;
+      return draftValue;
+    }
+    return null;
+  }
+
+  function quantityToBase(parsed, kind, binaryBytes = true) {
+    if (!parsed) return null;
+    const u = parsed.unit || '';
+    const ru = parsed.rawUnit || '';
+    if (kind === 'hz') return freqToHz(parsed.val, u || 'hz');
+    if (kind === 'ms') return u === 's' ? parsed.val * 1000 : parsed.val;
+    if (kind === 'bps') {
+      if (u === 'gbps' || u === 'gbit/s') return parsed.val * 1e9;
+      if (u === 'mbps' || u === 'mbit/s') return parsed.val * 1e6;
+      if (u === 'kbps' || u === 'kbit/s') return parsed.val * 1e3;
+      if (u === 'gb/s') return ru.startsWith('GB') ? parsed.val * 8e9 : parsed.val * 1e9;
+      if (u === 'mb/s') return ru.startsWith('MB') ? parsed.val * 8e6 : parsed.val * 1e6;
+      if (u === 'kb/s') return ru.startsWith('KB') ? parsed.val * 8e3 : parsed.val * 1e3;
+      return parsed.val;
+    }
+    if (kind === 'bytes') {
+      const k = binaryBytes ? 1024 : 1000;
+      if (u === 'kb' || u === 'kib') return parsed.val * k;
+      if (u === 'mb' || u === 'mib') return parsed.val * k * k;
+      if (u === 'gb' || u === 'gib') return parsed.val * k * k * k;
+      if (u === 'tb' || u === 'tib') return parsed.val * (k ** 4);
+      if (u === 'bit' || u === 'bits') return parsed.val / 8;
+      return parsed.val;
+    }
+    return parsed.val;
+  }
+
+  function nearFactor(ratio, target, tol = 0.05) {
+    return Number.isFinite(ratio) && ratio > 0 && Math.abs(ratio - target) / target <= tol;
+  }
+
+  function checkUnitMagnitude(q, draftValue) {
+    const warnings = [];
+    const seenKinds = new Set();
+    const addWarn = (kind, message, ratio) => {
+      if (seenKinds.has(kind)) return;
+      seenKinds.add(kind);
+      warnings.push({ kind, message, ratio: Math.round(ratio * 10000) / 10000 });
+    };
+
+    const val = unwrapDraftValue(draftValue);
+    if (!q?.question || !val) return { ok: true, warnings: [] };
+    const ansText = val.choices?.[0] ?? val.blanks?.[0] ?? '';
+    if (!ansText) return { ok: true, warnings: [] };
+
+    const parsedAns = parseChoiceQuantity(ansText);
+    const math = verifyMath(q, val);
+
+    // 1. So sánh trực tiếp với kết quả tính từ verifyMath
+    if (math && typeof math.computed === 'number' && Number.isFinite(math.computed) && math.computed > 0 && parsedAns) {
+      const ansBaseBin = quantityToBase(parsedAns, math.kind, true);
+      const ansBaseDec = quantityToBase(parsedAns, math.kind, false);
+      const ratio = ansBaseBin / math.computed;
+
+      if (math.matchesDraft !== true) {
+        if (nearFactor(ratio, 8, 0.05) || nearFactor(ratio, 0.125, 0.05)) {
+          addWarn('bit_vs_byte', `Nghi nhầm đơn vị bit và Byte (lệch hệ số 8 lần so với ${math.display})`, ratio);
+        } else if (math.kind === 'ms' && (nearFactor(ratio, 1000, 0.05) || nearFactor(ratio, 0.001, 0.05))) {
+          addWarn('ms_vs_s', `Nghi nhầm đơn vị ms và giây (lệch hệ số 1000 lần so với ${math.display})`, ratio);
+        } else if (math.kind === 'bps' && (nearFactor(ratio, 1000, 0.05) || nearFactor(ratio, 0.001, 0.05) || nearFactor(ratio, 1e6, 0.05) || nearFactor(ratio, 1e-6, 0.05))) {
+          addWarn('bps_vs_kbps', `Nghi nhầm bậc đơn vị tốc độ bit bps/kbps/Mbps (so với ${math.display})`, ratio);
+        } else if (math.kind === 'hz' && (nearFactor(ratio, 1000, 0.05) || nearFactor(ratio, 0.001, 0.05))) {
+          addWarn('hz_vs_khz', `Nghi nhầm đơn vị Hz và kHz (lệch hệ số 1000 lần so với ${math.display})`, ratio);
+        } else if (math.kind === 'bytes') {
+          if (nearFactor(ratio, 1000, 0.06) || nearFactor(ratio, 1024, 0.06) || nearFactor(ratio, 1 / 1000, 0.06) || nearFactor(ratio, 1 / 1024, 0.06)) {
+            addWarn('scale_1000', `Nghi lệch bậc đơn vị dung lượng B/KB/MB (lệch ~1000/1024 lần so với ${math.display})`, ratio);
+          } else {
+            const decRatio = ansBaseDec / math.computed;
+            const isBinDecShift = [1.024, 1 / 1.024, 1.048576, 1 / 1.048576, 1.073741824, 1 / 1.073741824]
+              .some(f => nearFactor(ratio, f, 0.015) || nearFactor(decRatio, f, 0.015));
+            if (isBinDecShift) {
+              addWarn('kb_vs_kb_decimal', `Nghi lệch quy ước hệ nhị phân (1024) và thập phân (1000) của KB/kB (so với ${math.display})`, ratio);
+            }
+          }
+        }
+      }
+    }
+
+    // 2. Đối chiếu đơn vị yêu cầu trong câu hỏi với đơn vị thực tế của đáp án
+    if (parsedAns) {
+      const promptRaw = String(q.question || '');
+      const pf = fold(promptRaw);
+      const u = parsedAns.unit || '';
+      const ru = parsedAns.rawUnit || '';
+
+      const asksBits = /(?:bao nhieu|tinh theo|don vi)\s*(?:bit|bits)\b/.test(pf) && !/byte/.test(pf.slice(Math.max(0, pf.indexOf('bao nhieu'))));
+      const asksBytes = /(?:bao nhieu|tinh theo|don vi)\s*(?:byte|bytes|kb|mb|gb|kib|mib|gib)\b/.test(pf);
+      if (asksBits && /^(byte|bytes|b|kb|mb|gb|kib|mib|gib)$/.test(u)) {
+        addWarn('bit_vs_byte', 'Đề bài hỏi đơn vị bit nhưng đáp án đang ở đơn vị Byte (hệ số 8)', 8);
+      } else if (asksBytes && /^(bit|bits)$/.test(u)) {
+        addWarn('bit_vs_byte', 'Đề bài hỏi đơn vị Byte nhưng đáp án đang ở đơn vị bit (hệ số 1/8)', 0.125);
+      }
+
+      const asksMs = /(?:bao nhieu|tinh theo|don vi)\s*ms\b|\(ms\)/.test(pf);
+      const asksSec = /(?:bao nhieu|tinh theo|don vi)\s*(?:giay|s)\b|\(s\)|\(giay\)/.test(pf);
+      if (asksMs && u === 's') {
+        addWarn('ms_vs_s', 'Đề bài yêu cầu đơn vị ms nhưng đáp án đang ghi theo giây (s)', 1000);
+      } else if (asksSec && u === 'ms') {
+        addWarn('ms_vs_s', 'Đề bài yêu cầu đơn vị giây (s) nhưng đáp án đang ghi theo ms', 0.001);
+      }
+
+      const asksKbps = /(?:bao nhieu|tinh theo|don vi)\s*kbps\b|\(kbps\)/.test(pf);
+      const asksBps = /(?:bao nhieu|tinh theo|don vi)\s*(?:bps|b\/s|bit\/s)\b|\(bps\)/.test(pf);
+      if (asksKbps && (u === 'bps' || u === 'b/s' || u === 'bit/s')) {
+        addWarn('bps_vs_kbps', 'Đề bài yêu cầu kbps nhưng đáp án đang ở đơn vị bps (hệ số 1000)', 0.001);
+      } else if (asksBps && (u === 'kbps' || u === 'kbit/s')) {
+        addWarn('bps_vs_kbps', 'Đề bài yêu cầu bps nhưng đáp án đang ở đơn vị kbps (hệ số 1000)', 1000);
+      }
+
+      // Kiểm tra phân biệt kB (thập phân 1000) với KB/KiB (nhị phân 1024)
+      if ((/\bKiB\b|\b1024\b/.test(promptRaw) && ru === 'kB') || (/\bkB\b|\b1000\s*Byte\b/i.test(promptRaw) && (ru === 'KiB' || ru === 'KB'))) {
+        addWarn('kb_vs_kb_decimal', 'Khác quy ước đơn vị KB/KiB (1024 B) và kB (1000 B) giữa đề và đáp án', 1.024);
+      }
+    }
+
+    return { ok: warnings.length === 0, warnings };
+  }
+
+  function checkFillFormattingRisk(q, draftValue) {
+    const hints = [];
+    const Q = core();
+    const type = q ? (Q ? Q.typeOf(q) : q.type) : 'fill';
+    const val = unwrapDraftValue(draftValue);
+    if (!val) return { risky: false, hints: [] };
+    if (q && type !== 'fill' && !Array.isArray(val.blanks)) return { risky: false, hints: [] };
+
+    const blanks = Array.isArray(val.blanks) ? val.blanks : [];
+    if (!blanks.length) return { risky: false, hints: [] };
+
+    const promptRaw = String(q?.question || '');
+    const pf = fold(promptRaw);
+    const promptUsesComma = /\d+,\d+/.test(promptRaw);
+    const promptNumeric = /bao nhieu|tinh|gia tri|so luong|ket qua|so mau|so bit|tan so|dung luong|toc do|hieu suat|thoi gian/.test(pf);
+
+    const seen = new Set();
+    const addHint = msg => {
+      if (!seen.has(msg)) { seen.add(msg); hints.push(msg); }
+    };
+
+    for (const rawItem of blanks) {
+      const s = String(rawItem ?? '');
+      const trimmed = s.trim();
+      if (!trimmed) {
+        addHint('Ô điền từ đang bị bỏ trống');
+        continue;
+      }
+      if (/^\s|\s$/.test(s) || /\s{2,}/.test(trimmed)) {
+        addHint('Đáp án điền từ có khoảng trắng thừa ở đầu/cuối hoặc khoảng trắng kép');
+      }
+      if (/\d+,\d+/.test(trimmed)) {
+        addHint(`Đang dùng dấu phẩy thập phân ("${trimmed}"); hãy kiểm tra xem hệ thống yêu cầu dấu chấm (".") hay không`);
+      } else if (/\d+\.\d+/.test(trimmed) && promptUsesComma) {
+        addHint(`Đề bài dùng dấu phẩy thập phân nhưng đáp án dùng dấu chấm ("${trimmed}"), dễ lệch khớp chuỗi`);
+      }
+      if (promptNumeric && /^-?\d+(?:[.,]\d+)?\s*(?:ghz|mhz|khz|hz|gbps|mbps|kbps|bps|b\/s|bit\/s|gib|mib|kib|gb|mb|kb|bytes?|bits?|bpp|fps|db|ms|mẫu|mau|gói|goi|giây|giay|phút|phut|km|%|m|s)\b/i.test(trimmed)) {
+        addHint(`Đáp án có kèm đơn vị phía sau số ("${trimmed}"); nhiều câu điền từ chỉ chấm giá trị số thuần`);
+      }
+      const isPolyOrBits = /^[01\s]+$/.test(trimmed) || /[xX]\s*\^/.test(trimmed);
+      const words = trimmed.split(/\s+/).filter(Boolean);
+      if (!isPolyOrBits && words.length >= 3) {
+        addHint(`Đáp án điền từ gồm ${words.length} từ, dễ sai khác dấu hoặc cách diễn đạt so với đáp án máy chủ`);
+      }
+    }
+
+    return { risky: hints.length > 0, hints };
+  }
+
+  function checkStructuralIntegrity(q, draftValue) {
+    const issues = [];
+    if (!q || typeof q !== 'object') {
+      return { ok: false, issues: ['Thiếu dữ liệu câu hỏi để kiểm tra cấu trúc'] };
+    }
+    const val = unwrapDraftValue(draftValue);
+    if (!val || typeof val !== 'object') {
+      return { ok: false, issues: ['Chưa có dữ liệu đáp án'] };
+    }
+    const Q = core();
+    const type = Q ? Q.typeOf(q) : (q.type || 'multiplechoice');
+
+    if (type === 'match') {
+      const pairs = Array.isArray(val.pairs) ? val.pairs : [];
+      const colA = q.matchData?.colA || [];
+      const colB = q.matchData?.colB || [];
+      if (!pairs.length) {
+        issues.push('Câu nối cột chưa có cặp ghép nào');
+      } else {
+        if (colA.length && pairs.length < colA.length) {
+          issues.push(`Thiếu cặp nối cho cột A (${pairs.length}/${colA.length})`);
+        }
+        const seenA = new Set();
+        const seenB = new Set();
+        const validAKeys = new Set(colA.map(x => norm(x.key)));
+        const validATexts = new Set(colA.map(x => norm(x.text)));
+        const validBKeys = new Set(colB.map(x => norm(x.key)));
+        const validBTexts = new Set(colB.map(x => norm(x.text)));
+
+        for (const p of pairs) {
+          const aRaw = p?.a ?? p?.colA ?? '';
+          const bRaw = p?.b ?? p?.colB ?? '';
+          const aNorm = norm(p?.colA || aRaw);
+          const bNorm = norm(p?.colB || bRaw);
+          if (!aNorm || !bNorm) {
+            issues.push('Có cặp nối bị bỏ trống vế cột A hoặc cột B');
+            continue;
+          }
+          if (seenA.has(aNorm)) issues.push(`Trùng mục cột A trong đáp án nối cột (${p.colA || p.a})`);
+          seenA.add(aNorm);
+          if (seenB.has(bNorm)) issues.push(`Trùng đích cột B trong đáp án nối cột (${p.colB || p.b})`);
+          seenB.add(bNorm);
+
+          if (colA.length && !validAKeys.has(norm(p?.a)) && !validATexts.has(norm(p?.colA || p?.a))) {
+            issues.push(`Mục cột A không thuộc danh sách gốc (${p.colA || p.a})`);
+          }
+          if (colB.length && !validBKeys.has(norm(p?.b)) && !validBTexts.has(norm(p?.colB || p?.b))) {
+            issues.push(`Mục cột B không thuộc danh sách gốc (${p.colB || p.b})`);
+          }
+        }
+      }
+    } else if (type === 'sequences') {
+      const order = Array.isArray(val.order) ? val.order : [];
+      const expectedItems = (q.sequenceItems?.length ? q.sequenceItems : q.steps) || [];
+      if (!order.length) {
+        issues.push('Câu sắp xếp chưa có thứ tự các bước');
+      } else {
+        const seen = new Set();
+        for (const step of order) {
+          const sn = norm(step);
+          if (!sn) {
+            issues.push('Có bước sắp xếp bị bỏ trống');
+            continue;
+          }
+          if (seen.has(sn)) issues.push(`Bước sắp xếp bị lặp lại (${step})`);
+          seen.add(sn);
+        }
+        if (expectedItems.length) {
+          const expSet = new Set(expectedItems.map(norm));
+          for (const exp of expectedItems) {
+            if (!seen.has(norm(exp))) issues.push(`Thiếu bước trong thứ tự sắp xếp (${exp})`);
+          }
+          for (const step of order) {
+            const sn = norm(step);
+            if (sn && !expSet.has(sn)) issues.push(`Bước không nằm trong danh sách gốc của câu hỏi (${step})`);
+          }
+        }
+      }
+    } else if (type === 'fill') {
+      const blanks = Array.isArray(val.blanks) ? val.blanks : [];
+      if (!blanks.length) {
+        issues.push('Câu điền từ chưa có nội dung trả lời');
+      } else {
+        for (let i = 0; i < blanks.length; i++) {
+          if (!String(blanks[i] ?? '').trim()) issues.push(`Ô điền từ số ${i + 1} đang bị bỏ trống`);
+        }
+        if (Number(q.blankCount) > 0 && blanks.length < Number(q.blankCount)) {
+          issues.push(`Thiếu số ô điền từ (${blanks.length}/${q.blankCount})`);
+        }
+      }
+    } else {
+      const choices = Array.isArray(val.choices) ? val.choices : [];
+      if (!choices.length) {
+        issues.push('Câu trắc nghiệm chưa chọn phương án nào');
+      } else {
+        if (q.selectionMode === 'single' && choices.length > 1) {
+          issues.push(`Câu chọn một đáp án nhưng đang chọn ${choices.length} phương án`);
+        }
+        const seen = new Set();
+        const optSet = Array.isArray(q.options) && q.options.length ? new Set(q.options.map(norm)) : null;
+        for (const c of choices) {
+          const cn = norm(c);
+          if (!cn) { issues.push('Có lựa chọn trắc nghiệm bị rỗng'); continue; }
+          if (seen.has(cn)) issues.push(`Phương án bị chọn trùng lặp (${c})`);
+          seen.add(cn);
+          if (optSet && !optSet.has(cn)) {
+            issues.push(`Phương án không nằm trong danh sách lựa chọn của câu hỏi (${c})`);
+          }
+        }
+      }
+    }
+
+    return { ok: issues.length === 0, issues };
+  }
+
+  function build3GramSet(cleanText) {
+    const grams = new Set();
+    if (!cleanText) return grams;
+    const words = cleanText.split(' ').filter(Boolean);
+    for (const w of words) grams.add('w:' + w);
+    const padded = ' ' + cleanText + ' ';
+    for (let i = 0; i <= padded.length - 3; i++) {
+      grams.add('c:' + padded.slice(i, i + 3));
+    }
+    return grams;
+  }
+
+  function findNearDuplicates(questions = [], opts = {}) {
+    const Q = core();
+    const threshold = Number.isFinite(opts.threshold) ? Math.max(0.1, Math.min(1, opts.threshold)) : 0.85;
+    const maxPairs = Number.isFinite(opts.maxPairs) ? Math.max(1, opts.maxPairs) : 200;
+
+    const rawEntries = [];
+    if (Array.isArray(questions)) {
+      for (const q of questions) {
+        if (!q || !q.question) continue;
+        const key = q._key || (Q ? Q.keyOf(q) : (q.questionId ? `id:${q.questionId}` : `${q.type || 'mc'}:${norm(q.question)}`));
+        rawEntries.push({ key, q });
+      }
+    } else if (questions && typeof questions === 'object') {
+      for (const [key, q] of Object.entries(questions)) {
+        if (!q || !q.question) continue;
+        rawEntries.push({ key, q });
+      }
+    }
+
+    // Chuẩn bị vector 3-gram nguyên hóa + chữ ký họ tham số để loại bỏ anh em cùng họ tham số số
+    const seenKeys = new Set();
+    const gramToId = new Map();
+    const items = [];
+
+    for (const { key, q } of rawEntries) {
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      const type = Q ? Q.typeOf(q) : (q.type || 'multiplechoice');
+      const cleanText = fold(q.question).replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!cleanText) continue;
+      const template = maskQuestionStem(q.question);
+      const hasParams = /\{(INTERVAL|RES|POLY|BITS|NUM)\}/.test(template);
+      const famSig = `${type}|${fold(template).replace(/[^a-z0-9{}\s]/g, ' ').replace(/\s+/g, ' ').trim()}`;
+      const gramSet = build3GramSet(cleanText);
+      const ids = [];
+      for (const g of gramSet) {
+        let gid = gramToId.get(g);
+        if (gid === undefined) { gid = gramToId.size; gramToId.set(g, gid); }
+        ids.push(gid);
+      }
+      ids.sort((a, b) => a - b);
+      items.push({ key, type, cleanText, famSig, hasParams, ids: Int32Array.from(ids) });
+    }
+
+    const pairs = [];
+    for (let i = 0; i < items.length; i++) {
+      const a = items[i];
+      const lenA = a.ids.length;
+      if (!lenA) continue;
+      for (let j = i + 1; j < items.length; j++) {
+        const b = items[j];
+        const lenB = b.ids.length;
+        if (!lenB) continue;
+
+        // Loại bỏ biến thể cùng họ chỉ khác tham số số/bit/khoảng
+        if (a.hasParams && a.famSig === b.famSig && a.cleanText !== b.cleanText) continue;
+
+        // Chặn nhanh theo tỷ lệ kích thước tập trước khi tính giao
+        const minLen = lenA < lenB ? lenA : lenB;
+        const maxLen = lenA > lenB ? lenA : lenB;
+        if (minLen / maxLen < threshold) continue;
+
+        let inter = 0;
+        let ia = 0, ib = 0;
+        const arrA = a.ids, arrB = b.ids;
+        while (ia < lenA && ib < lenB) {
+          const va = arrA[ia], vb = arrB[ib];
+          if (va === vb) { inter++; ia++; ib++; }
+          else if (va < vb) ia++;
+          else ib++;
+        }
+        const union = lenA + lenB - inter;
+        const sim = union > 0 ? inter / union : 0;
+        if (sim >= threshold) {
+          const rounded = Math.round(sim * 10000) / 10000;
+          const reason = a.cleanText === b.cleanText
+            ? 'Trùng nguyên văn nội dung câu hỏi (khác mã câu)'
+            : `Nội dung câu hỏi gần trùng lặp (${Math.round(sim * 100)}% tương đồng 3-gram)`;
+          pairs.push({ keyA: a.key, keyB: b.key, similarity: rounded, reason });
+        }
+      }
+    }
+
+    pairs.sort((x, y) => (y.similarity - x.similarity) || x.keyA.localeCompare(y.keyA) || x.keyB.localeCompare(y.keyB));
+    const capped = pairs.slice(0, maxPairs);
+    const dupSet = new Set();
+    for (const p of capped) { dupSet.add(p.keyA); dupSet.add(p.keyB); }
+
+    return {
+      pairs: capped,
+      duplicateKeys: [...dupSet]
+    };
+  }
+
+  const api = {
+    canonicalAnswer,
+    formatAnswerPreview,
+    extractScoreFromDocument,
+    solveAttempts,
+    findWrongProofForValue,
+    reconcileDraftsWithDeduction,
+    recommendProbe,
+    verifyMath,
+    computeCRC,
+    buildHuffman,
+    calcChannelCapacity,
+    calcMediaSize,
+    LINE_SCHEMES,
+    cleanBits,
+    encodeLineCode,
+    decodeLineCode,
+    renderLineCodeSVG,
+    detectLineCodeQuestion,
+    binaryToPolynomial,
+    polynomialToBinary,
+    clusterQuestionFamilies,
+    detectTrapPhrases,
+    checkUnitMagnitude,
+    checkFillFormattingRisk,
+    checkStructuralIntegrity,
+    findNearDuplicates
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.QuizVerifier = api;
+})(typeof globalThis !== 'undefined' ? globalThis : window);

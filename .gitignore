@@ -1,0 +1,24 @@
+# Local credentials, Supabase group config & secrets
+.quizmaster.local.json
+.quizmaster-scan.lock
+web_config.json
+config.js
+extension/config.js
+.env
+.env.*
+
+# Generated build & deploy artifacts (rebuilt via build_web.py / build_release.py)
+site/
+practice_web/
+QuizMaster-*.zip
+.vercel/
+.netlify/
+
+# Local backups, HTML inspection snapshots & caches
+backups/
+inspection/
+__pycache__/
+*.pyc
+node_modules/
+.DS_Store
+Thumbs.db

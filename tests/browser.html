@@ -1,0 +1,131 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><link rel="icon" href="data:,"><title>QuizMaster browser integration tests</title>
+<body><pre id="report">Running…</pre>
+<script src="../quiz-core.js"></script><script src="../extension/scan-policy.js"></script><script src="../extension/collector.js"></script>
+<script>
+(async () => {
+  const failures = [];
+  const check = (condition, message) => { if (!condition) failures.push(message); };
+  const originalFetch = window.fetch.bind(window);
+  const quizHtml = await (await originalFetch('./fixtures/quiz.html')).text();
+  const resultHtml = await (await originalFetch('./fixtures/result.html')).text();
+  const parser = new DOMParser();
+  const quiz = parser.parseFromString(quizHtml, 'text/html');
+  const result = parser.parseFromString(resultHtml, 'text/html');
+  const Q = QuizCore;
+  const rich = Q.extractQuiz(quiz, location.origin + '/view/luyentap.php?id_khoa_hoc=8');
+  check(rich.length === 10, 'all ten nested panels extracted');
+  check(JSON.stringify(rich.filter(q => q.type === 'match').map(q => q.matchData.colA.length)) === '[2,2,3]', 'nested columns isolated');
+  const items = Q.extractResults(result, rich, '', true);
+  check(items.length === 10, 'all result rows extracted');
+  check(items.filter(q => Q.status(q) === 'partial').length === 5, 'single step/pair answers stay partial');
+  check(items.every(q => q.questionId), 'source IDs retained');
+  const reordered = result.cloneNode(true);
+  const th = reordered.querySelector('tr');
+  for (const row of reordered.querySelectorAll('tr')) {
+    if (row.children.length > 3) row.insertBefore(row.children[3], row.children[1]);
+  }
+  check(Q.extractResults(reordered, rich, '', true).length === 10, 'header-based extraction handles reordered columns');
+  check(Q.extractResults(result, rich).every(q => !q.questionId), 'unverified session metadata cannot assign IDs');
+  let bank = {}, saves = 0, calls = 0;
+  localStorage.removeItem('quizmaster_scan');
+  localStorage.removeItem('quizmaster_raw_bank');
+  window.chrome = window.chrome || {};
+  chrome.storage = { local: { set: async () => {} } };
+  let fakeTime = Date.now(), onSleep = null;
+  const collector = QuizCollector.create({ clock: { now: () => fakeTime, sleep: async ms => { fakeTime += ms; onSleep?.(); } }, getBank: () => bank, saveBank: async data => { bank = data; saves++; }, toast: () => {} });
+  await collector.collect(result, rich, '', true);
+  await collector.collect(result, rich, '', true);
+  check(Object.keys(bank).length === 10, 'repeated collection is idempotent');
+  check(saves === 2, 'each batch is persisted');
+  sessionStorage.setItem('qm_last_practice_url', location.origin + '/view/luyentap.php?id_khoa_hoc=8');
+  // init on an empty document: the following batch uses an explicit attempt.
+  history.replaceState(null, "", "/view/show_score_lt.html");
+  await collector.init();
+  check(!!document.querySelector('#qm-collector-banner'), 'collector banner rendered');
+  document.querySelector('#qm-all-bits').checked = false;
+  document.querySelector('#qm-continuous').checked = false;
+  document.querySelector('#qm-round-limit').value = '2';
+  document.querySelector('#qm-stale-limit').value = '1';
+  const requestTimes = [];
+  window.fetch = async (url, options) => {
+    calls++;
+    requestTimes.push(fakeTime);
+    const isScore = String(url).includes('score_luyen_tap');
+    if (isScore) {
+      check(options.body.getAll('id0').length === 1, 'hidden question ID sent once');
+      check(options.body.get('id_de_luyen_tap') !== null, 'exam ID retained');
+    }
+    return { ok: true, url: String(url), text: async () => isScore ? resultHtml : '<form action="score_luyen_tap.html"><input type="hidden" name="id_de_luyen_tap" value="test">' + quizHtml + '</form>' };
+  };
+  document.querySelector('#qm-btn-autofarm').click();
+  while (document.querySelector('#qm-btn-autofarm').disabled) await new Promise(resolve => setTimeout(resolve, 40));
+  check(calls === 2, 'stale detection stops after one quiz/score request pair');
+  check(document.querySelector('#qm-stop-scan').disabled, 'controls restored after scan');
+  check(requestTimes[1] - requestTimes[0] >= 8000, 'quiz->POST also respects the request gap');
+  const finishedCalls = calls;
+  document.querySelector('#qm-resume-scan').click();
+  while (document.querySelector('#qm-btn-autofarm').disabled) await new Promise(resolve => setTimeout(resolve, 10));
+  check(calls === finishedCalls, 'resume keeps the completed cursor instead of restarting it');
+  const saved = localStorage.getItem('quizmaster_scan');
+  let release, acquired;
+  const ready = new Promise(resolve => { acquired = resolve; });
+  const hold = navigator.locks.request('quizmaster-test-scan', async () => { acquired(); await new Promise(resolve => { release = resolve; }); });
+  await ready;
+  document.querySelector('#qm-btn-autofarm').click();
+  while (document.querySelector('#qm-btn-autofarm').disabled) await new Promise(resolve => setTimeout(resolve, 10));
+  check(calls === finishedCalls, 'a second tab cannot start parallel requests');
+  check(localStorage.getItem('quizmaster_scan') === saved, 'a rejected parallel run cannot overwrite the active checkpoint');
+  release(); await hold;
+  document.querySelector('#qm-continuous').checked = true;
+  onSleep = () => {
+    if (document.querySelector('#qm-scan-progress').textContent.includes('nghỉ 15 phút')) {
+      document.querySelector('#qm-stop-scan').click(); onSleep = null;
+    }
+  };
+  document.querySelector('#qm-btn-autofarm').click();
+  while (document.querySelector('#qm-btn-autofarm').disabled) await new Promise(resolve => setTimeout(resolve, 10));
+  const cooldown = JSON.parse(localStorage.getItem('quizmaster_scan'));
+  check(cooldown.status === 'stopped' && cooldown.wakeAt > fakeTime, 'continuous mode rests between cycles and can stop during that rest');
+  document.querySelector('#qm-continuous').checked = false;
+  let posts = 0, firstRequestAt = null;
+  window.fetch = async (url, options = {}) => {
+    calls++; firstRequestAt ??= fakeTime;
+    const isPost = options.method === 'POST';
+    if (isPost) posts++;
+    return { ok: !isPost, status: isPost ? 503 : 200, headers: { get: () => '120' }, url: String(url), text: async () => isPost || String(url).includes('show_score_lt') ? resultHtml : '<form action="score_luyen_tap.html"><input type="hidden" name="id_de_luyen_tap" value="test">' + quizHtml + '</form>' };
+  };
+  document.querySelector('#qm-btn-autofarm').click();
+  while (document.querySelector('#qm-btn-autofarm').disabled) await new Promise(resolve => setTimeout(resolve, 10));
+  const pending = JSON.parse(localStorage.getItem('quizmaster_scan'));
+  check(firstRequestAt >= cooldown.lastResponse + 8000 && firstRequestAt < cooldown.wakeAt, 'explicitly disabling cycles ends the prior cycle rest while retaining request pacing');
+  check(posts === 1 && pending.pendingRound?.attemptId === 'test', 'failed POST is recorded without replay');
+  const blockedUntil = pending.blockedUntil;
+  firstRequestAt = null;
+  document.querySelector('#qm-resume-scan').click();
+  while (document.querySelector('#qm-btn-autofarm').disabled) await new Promise(resolve => setTimeout(resolve, 10));
+  check(firstRequestAt >= blockedUntil, 'resume preserves server cooldown');
+  check(posts === 1, 'resume reads the result and refuses to POST the ambiguous active attempt again');
+  const afterUncertain = JSON.parse(localStorage.getItem('quizmaster_scan'));
+  // A different attempt can finish, but must not erase an older unresolved POST.
+  window.fetch = async (url, options = {}) => {
+    calls++;
+    if (options.method === 'POST') posts++;
+    return { ok: true, status: 200, url: String(url), text: async () => options.method === 'POST' ? resultHtml : '<form action="score_luyen_tap.html"><input type="hidden" name="id_de_luyen_tap" value="different">' + quizHtml + '</form>' };
+  };
+  document.querySelector('#qm-btn-autofarm').click();
+  while (document.querySelector('#qm-btn-autofarm').disabled) await new Promise(resolve => setTimeout(resolve, 10));
+  check(JSON.parse(localStorage.getItem('quizmaster_scan')).uncertainAttempts.includes('test'), 'processing a different attempt retains the unresolved attempt ledger');
+  const postsBeforeRaw = posts;
+  document.querySelector('#qm-start-raw').click();
+  while (document.querySelector('#qm-start-raw').disabled) await new Promise(resolve => setTimeout(resolve, 10));
+  const rawRows = Object.values(JSON.parse(localStorage.getItem('quizmaster_raw_bank')));
+  check(posts === postsBeforeRaw, 'raw scan never submits a score POST');
+  check(rawRows.length === 10 && rawRows.every(q => !q.answer && q.answerStatus === 'missing'), 'raw scan saves questions separately without answer keys');
+  check(rawRows.filter(q => q.type === 'match').every(q => q.matchData.colA.length && q.matchData.colB.length && !q.matchData.pairs.length), 'raw scan retains both matching columns without confirmed pairs');
+  check(rawRows.filter(q => q.type === 'multiplechoice').every(q => q.options.length >= 2), 'raw scan keeps every multiple-choice option');
+  check(rawRows.filter(q => q.type === 'sequences').every(q => q.sequenceItems.length >= 2), 'raw scan keeps every displayed sequence step');
+  window.fetch = originalFetch;
+  window.TEST_RESULT = { passed: failures.length === 0, failures, bankSize: Object.keys(bank).length, saves, requests: calls };
+  document.querySelector('#report').textContent = JSON.stringify(window.TEST_RESULT, null, 2);
+})().catch(err => { window.TEST_RESULT = { passed: false, error: String(err), stack: err.stack }; document.querySelector('#report').textContent = JSON.stringify(window.TEST_RESULT); });
+</script></body></html>
