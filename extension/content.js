@@ -274,12 +274,59 @@
     } catch {}
   }
 
+  function clearPanelSelection(panel, q = null) {
+    if (!panel) return false;
+    const own = selector => [...panel.querySelectorAll(selector)].filter(el => el.closest('.form-ques') === panel);
+    const change = el => {
+      if (typeof Event === 'function') {
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      } else if (typeof el.dispatchEvent === 'function') {
+        el.dispatchEvent({ type: 'input', bubbles: true });
+        el.dispatchEvent({ type: 'change', bubbles: true });
+      }
+    };
+    const type = String(q?.type || '').toLowerCase();
+    let cleared = false;
+    if (type === 'match' || (!type && own('select').length)) {
+      for (const sel of own('select')) {
+        const emptyOpt = [...(sel.options || [])].find(o => !o.value || /^--/.test(QuizCore.clean(o.textContent || '')));
+        const nextIdx = emptyOpt ? emptyOpt.index : 0;
+        const targetVal = emptyOpt ? emptyOpt.value : '';
+        if (sel.value !== targetVal || sel.selectedIndex !== nextIdx) cleared = true;
+        sel.selectedIndex = nextIdx;
+        sel.value = targetVal;
+        change(sel);
+      }
+    } else if (type === 'sequences' || (!type && own('input.sequences_quiz').length)) {
+      for (const el of own('input.sequences_quiz')) {
+        if (el.checked) cleared = true;
+        el.checked = false;
+        change(el);
+      }
+    } else if (type === 'fill' || (!type && own('input[type="text"],textarea').length)) {
+      for (const el of own('input[type="text"],textarea')) {
+        if (String(el.value || '').trim()) cleared = true;
+        el.value = '';
+        change(el);
+      }
+    } else {
+      for (const el of own('input[type="checkbox"],input[type="radio"]')) {
+        if (el.checked) cleared = true;
+        el.checked = false;
+        change(el);
+      }
+    }
+    return cleared;
+  }
+
   globalThis.QuizHudHelpers = {
     classifyConfidence,
     markEliminatedOptionsInDOM,
     renderInlineConfidenceBadgesInDOM,
     applyOverlayVisibility,
     toggleAllOverlays,
+    clearPanelSelection,
     loadHudPos,
     saveHudPos
   };
@@ -436,8 +483,10 @@
         });
         if (pairs.length) value = { pairs };
       } else if (q.type === 'sequences') {
+        const seqInputs = own('input.sequences_quiz');
+        const seqChecked = !seqInputs.length || seqInputs.some(el => el.checked);
         const sortable = own('ul.sortable,ol.sortable,[id^="sortable"]')[0];
-        const order = sortable ? [...sortable.querySelectorAll('li')].map(el => QuizCore.clean(el.textContent)).filter(Boolean) : [];
+        const order = (seqChecked && sortable) ? [...sortable.querySelectorAll('li')].map(el => QuizCore.clean(el.textContent)).filter(Boolean) : [];
         if (order.length) value = { order };
       } else if (q.type === 'fill') {
         const blanks = own('input[type="text"],textarea').map(el => QuizCore.clean(el.value));
@@ -792,6 +841,7 @@
             <button class="qm-btn qm-btn-secondary" id="qm-btn-claude" title="Hỏi AI câu đang xem; đáp án lưu vào Kho dưới dạng đáp án tạm">Hỏi AI câu này</button>
             <button class="qm-btn qm-btn-secondary" id="qm-btn-ai-all" title="Hỏi AI các câu chưa có đáp án trong Kho; không điền, không nộp bài">Hỏi AI cả bài</button>
             <button class="qm-btn qm-btn-ghost qm-btn-full" id="qm-btn-solveall" title="Điền mọi câu theo đáp án Kho. Không tự nộp bài">Điền cả bài theo Kho</button>
+            <button class="qm-btn qm-btn-ghost qm-btn-full" id="qm-btn-clear-locked" title="Bỏ chọn trên bài làm các câu Đã chốt, giữ lại các câu Đáp án tạm để nộp kiểm tra đúng/sai">Bỏ chọn các câu đã chốt</button>
           </div>
         </div>
         <div class="qm-footer">
@@ -823,6 +873,7 @@
     document.getElementById("qm-btn-autofill").addEventListener("click", () => autoFillCurrentQuestion(false));
     document.getElementById("qm-btn-fillnext").addEventListener("click", () => autoFillCurrentQuestion(true));
     document.getElementById("qm-btn-solveall").addEventListener("click", solveAllQuestions);
+    document.getElementById("qm-btn-clear-locked").addEventListener("click", clearLockedQuestions);
     document.getElementById("qm-btn-practice-offline").addEventListener("click", openOfflinePractice);
     document.getElementById("qm-btn-claude").addEventListener("click", askClaude);
     document.getElementById("qm-btn-ai-all").addEventListener("click", askAllAI);
@@ -1281,6 +1332,41 @@
     } finally {
       isSolvingAll = false;
     }
+  }
+
+  async function clearLockedQuestions() {
+    const panels = Array.from(document.querySelectorAll("#nd .form-ques"));
+    if (!panels.length) {
+      showToast("Không thấy danh sách câu hỏi trên trang.");
+      return { ok: false, lockedTotal: 0, cleared: 0, remainingFilled: 0 };
+    }
+    const extracted = QuizCore.extractQuiz(document, location.href);
+    let lockedTotal = 0;
+    let clearedCount = 0;
+    for (let i = 0; i < panels.length; i++) {
+      const q = extracted[i];
+      if (!q) continue;
+      const bankItem = bankItemFor(q);
+      const ans = khoAnswerFor(q, bankItem);
+      const conf = classifyConfidence(q, ans, { bankItem, deduction: khoDeduction });
+      if (ans?.locked || conf.tier === 'proven') {
+        lockedTotal++;
+        if (clearPanelSelection(panels[i], q)) clearedCount++;
+      }
+    }
+    const snap = await savePendingAttemptSnapshotAsync();
+    const remainingFilled = (snap?.items || []).filter(it => Boolean(it?.value)).length;
+    updateAssistantState();
+    renderAIList();
+    reportRunnerEvent("snapshot").catch(() => {});
+    if (lockedTotal === 0) {
+      showToast("Bài này chưa có câu nào Đã chốt để bỏ chọn.");
+    } else if (remainingFilled > 0) {
+      showToast(`Đã bỏ chọn ${clearedCount}/${lockedTotal} câu đã chốt · Giữ lại ${remainingFilled} câu đáp án tạm để nộp kiểm tra.`, 4500);
+    } else {
+      showToast(`Đã bỏ chọn ${clearedCount}/${lockedTotal} câu đã chốt (hiện chưa có câu đáp án tạm nào được điền trên bài).`, 4500);
+    }
+    return { ok: true, lockedTotal, cleared: clearedCount, remainingFilled };
   }
 
   async function handleRunnerCommand(msg) {

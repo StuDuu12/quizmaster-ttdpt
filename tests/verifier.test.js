@@ -1065,3 +1065,60 @@ test('isLegacyPoisonedBanner80Attempt quarantines only pre-v3.4.11 learning2ne1.
     source: 'percent'
   }), false);
 });
+
+test('clearing 8 locked questions and leaving 2 draft answers in a 10-question attempt proves drafts true on 20% or false on 0% without disturbing locked answers', () => {
+  const lockedQs = Array.from({ length: 8 }, (_, i) => ({
+    questionId: String(3001 + i),
+    type: 'multiplechoice',
+    question: `Locked Q${i + 1}`,
+    options: ['A', 'B']
+  }));
+  const draftQs = [
+    { questionId: '3009', type: 'multiplechoice', question: 'Draft Q9', options: ['X', 'Y'] },
+    { questionId: '3010', type: 'multiplechoice', question: 'Draft Q10', options: ['M', 'N'] }
+  ];
+  const all = [...lockedQs, ...draftQs];
+  const qByKey = Object.fromEntries(all.map(q => [`site:learning2ne1.com:id:${q.questionId}`, q]));
+  const clearedLockedItems = lockedQs.map(q => ({
+    key: `site:learning2ne1.com:id:${q.questionId}`,
+    questionId: q.questionId,
+    type: 'multiplechoice',
+    value: null,
+    sig: null
+  }));
+
+  // Case A: 2 draft answers submitted alone -> 0% proves BOTH draft answers FALSE
+  const dedFail = QuizVerifier.solveAttempts([{
+    id: 'att-probe-0',
+    total: 10,
+    correct: 0,
+    scorePct: 0,
+    source: 'percent',
+    scoreParserVersion: 2,
+    items: [
+      ...clearedLockedItems,
+      { key: 'site:learning2ne1.com:id:3009', value: { choices: ['X'] }, sig: 'mc:x' },
+      { key: 'site:learning2ne1.com:id:3010', value: { choices: ['M'] }, sig: 'mc:m' }
+    ]
+  }], { questionsByKey: qByKey });
+  assert.equal(dedFail.provenFalse['site:learning2ne1.com:id:3009']?.[0]?.sig, 'mc:x');
+  assert.equal(dedFail.provenFalse['site:learning2ne1.com:id:3010']?.[0]?.sig, 'mc:m');
+  assert.equal(dedFail.provenFalse['site:learning2ne1.com:id:3001'], undefined);
+
+  // Case B: 2 draft answers submitted alone -> 20% (2/10) proves BOTH draft answers TRUE
+  const dedPass = QuizVerifier.solveAttempts([{
+    id: 'att-probe-20',
+    total: 10,
+    correct: 2,
+    scorePct: 20,
+    source: 'percent',
+    scoreParserVersion: 2,
+    items: [
+      ...clearedLockedItems,
+      { key: 'site:learning2ne1.com:id:3009', value: { choices: ['X'] }, sig: 'mc:x' },
+      { key: 'site:learning2ne1.com:id:3010', value: { choices: ['M'] }, sig: 'mc:m' }
+    ]
+  }], { questionsByKey: qByKey });
+  assert.equal(dedPass.provenTrue['site:learning2ne1.com:id:3009']?.sig, 'mc:x');
+  assert.equal(dedPass.provenTrue['site:learning2ne1.com:id:3010']?.sig, 'mc:m');
+});

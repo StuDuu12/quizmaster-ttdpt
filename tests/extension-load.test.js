@@ -46,10 +46,10 @@ function loadPopupBundle() {
   return ctx;
 }
 
-test('manifest is MV3-clean v3.4.13 with tabs, sidePanel, contextMenus, notifications, web-bridge, and commands alongside Nordic popup.html', () => {
+test('manifest is MV3-clean v3.4.14 with tabs, sidePanel, contextMenus, notifications, web-bridge, and commands alongside Nordic popup.html', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '3.4.13');
+  assert.equal(manifest.version, '3.4.14');
   assert.ok(manifest.background?.service_worker);
   assert.ok(Array.isArray(manifest.content_scripts) && manifest.content_scripts.length >= 2);
   for (const perm of ['storage', 'tabs', 'activeTab', 'alarms', 'sidePanel', 'contextMenus', 'notifications']) {
@@ -80,7 +80,7 @@ test('manifest is MV3-clean v3.4.13 with tabs, sidePanel, contextMenus, notifica
   assert.ok(manifest.commands?.['open-sidepanel'], 'Missing open-sidepanel command');
 
   const popupHtml = fs.readFileSync(path.join(extDir, 'popup.html'), 'utf8');
-  assert.match(popupHtml, />v3\.4\.13</);
+  assert.match(popupHtml, />v3\.4\.14</);
   assert.match(popupHtml, /id="btn-open-runner"/);
   assert.match(popupHtml, /class="qm-brand-hairline"/);
   assert.match(popupHtml, /stroke="#FFFFFF"/);
@@ -227,6 +227,43 @@ test('content script bundle defines QuizCollector, drift, mini-dock, lockout, co
   assert.equal(typeof ctx.QuizHudHelpers?.markEliminatedOptionsInDOM, 'function');
   assert.equal(typeof ctx.QuizHudHelpers?.renderInlineConfidenceBadgesInDOM, 'function');
   assert.equal(typeof ctx.QuizHudHelpers?.toggleAllOverlays, 'function');
+  assert.equal(typeof ctx.QuizHudHelpers?.clearPanelSelection, 'function');
+  const contentSrc = fs.readFileSync(path.join(extDir, 'content.js'), 'utf8');
+  assert.match(contentSrc, /id="qm-btn-clear-locked"/);
+  assert.match(contentSrc, /async function clearLockedQuestions/);
+
+  // Test clearPanelSelection across all 4 question types
+  const mkPanel = controls => {
+    const p = { querySelectorAll: sel => controls.filter(c => c._matches(sel)) };
+    controls.forEach(c => { c.closest = s => (s === '.form-ques' ? p : null); c._events = []; c.dispatchEvent = e => c._events.push(e.type); });
+    return p;
+  };
+  const mcInp = { checked: true, _matches: s => s.includes('radio') || s.includes('checkbox') };
+  assert.equal(ctx.QuizHudHelpers.clearPanelSelection(mkPanel([mcInp]), { type: 'multiplechoice' }), true);
+  assert.equal(mcInp.checked, false);
+  assert.deepEqual(mcInp._events, ['input', 'change']);
+
+  const fillInp = { value: '130', _matches: s => s.includes('text') };
+  assert.equal(ctx.QuizHudHelpers.clearPanelSelection(mkPanel([fillInp]), { type: 'fill' }), true);
+  assert.equal(fillInp.value, '');
+
+  const seqChk = { checked: true, _matches: s => s.includes('sequences_quiz') };
+  assert.equal(ctx.QuizHudHelpers.clearPanelSelection(mkPanel([seqChk]), { type: 'sequences' }), true);
+  assert.equal(seqChk.checked, false);
+
+  const selCtrl = {
+    value: '2',
+    selectedIndex: 2,
+    options: [
+      { index: 0, value: '', textContent: '-- Chọn --' },
+      { index: 1, value: '1', textContent: '1' },
+      { index: 2, value: '2', textContent: '2' }
+    ],
+    _matches: s => s === 'select'
+  };
+  assert.equal(ctx.QuizHudHelpers.clearPanelSelection(mkPanel([selCtrl]), { type: 'match' }), true);
+  assert.equal(selCtrl.value, '');
+  assert.equal(selCtrl.selectedIndex, 0);
 });
 
 test('v3.1.0 Popup Raycast-style Quick-Search keyboard navigation (ArrowUp/ArrowDown/Enter) and 3-dot Health Strip', () => {

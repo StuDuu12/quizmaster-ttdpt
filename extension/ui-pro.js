@@ -6420,6 +6420,9 @@
 
   /* --- In-App What's New Changelog Modal --- */
   const CHANGELOG_ENTRIES = {
+    '3.4.14': [
+      { group: 'Nut Bo chon cac cau da chot de kiem tra rieng cac cau dap an tam', items: ['Them nut "Bo chon cac cau da chot" ngay tren bang doi chieu QuizMaster trong trang luyentap.php', 'Tu dong xoa lua chon tren bai lam cua tat ca cac cau Da chot / Da chung minh (ca 4 dang Trac nghiem, Noi cot, Sap xep, Dien tu), chi giu lai cac cau Dap an tam dang chon de nop bai kiem tra chinh xac xem dap an tam co sai that khong', 'Tu dong cap nhat ban chup bai lam de khi nop 0% (hoac X%) bo suy luan loai tru hoac chung minh dung ngay lap tuc cho rieng nhom cau dap an tam'] }
+    ],
     '3.4.13': [
       { group: 'Go bo hoan toan cac chuc nang cua Trang test da ngung hoat dong', items: ['Xoa tab Trang test, cac nut cao Trang test (Quet co nop bai trang test, lien ket test.learning2ne1.com) va tuy chon Trang test trong Chay 3 Topic', 'Giu tinh nang loc cach ly khoa site:test.learning2ne1.com va bo muc Da xoa de Kho cau hoi sach se hoan toan', 'Don sach dong bo test pullTest/pushTestRows va quyen host_permissions test.learning2ne1.com khoi Extension'] }
     ],
@@ -6513,10 +6516,10 @@
 
   let activeChangelog = null;
 
-  function openChangelogModal(version = '3.4.13', opts = {}) {
+  function openChangelogModal(version = '3.4.14', opts = {}) {
     if (!hasDom()) return null;
     if (activeChangelog) activeChangelog.close();
-    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.13'];
+    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.14'];
 
     const backdrop = document.createElement('div');
     backdrop.className = 'qm-modal-backdrop';
