@@ -964,3 +964,104 @@ test('reconcileDraftsWithDeduction immediately unlocks proven_wrong, conflicted,
   assert.equal(d2002.provenBy, 'math');
   assert.equal(d2002.verify, undefined, 'Old proven_wrong verify for X must be stripped when locking Y');
 });
+
+test('extractScoreFromDocument reads "Điểm của bạn: 100%" and ignores threshold text like ">=80%"', () => {
+  const doc = t => ({ body: { textContent: t } });
+  assert.equal(QuizVerifier.extractScoreFromDocument(doc('Hoàn thành các chủ đề >=80% mới được mở khóa. Điểm của bạn: 100% Phản hồi lỗi câu hỏi'), 10).scorePct, 100);
+  assert.equal(QuizVerifier.extractScoreFromDocument(doc('Điều kiện đạt từ 80%. Điểm đạt 80%. Điểm của bạn: 70%'), 10).scorePct, 70);
+  assert.equal(QuizVerifier.extractScoreFromDocument(doc('Cần đạt tối thiểu 80% . Kết quả: 90%'), 10).scorePct, 90);
+  assert.equal(QuizVerifier.extractScoreFromDocument(doc('Yêu cầu 80%'), 10), null);   // chỉ có ngưỡng, không có điểm thật
+});
+
+test('extractScoreFromDocument parses Unicode NFD "Điểm của bạn: 100%" and ignores injected #qm-collector-banner "(An toàn 80%)"', () => {
+  const nfdPrefix = 'Đi\u0065\u0302\u0309m cu\u0309a ba\u0323n';
+  assert.notEqual(nfdPrefix, 'Điểm của bạn', 'Test string must be genuine Unicode NFD');
+
+  // Case 1: Plain-text doc where #qm-collector-banner text "(An toàn 80%)" appears BEFORE NFD LMS score
+  const plainWithBanner = {
+    body: {
+      textContent: `QuizMaster Tự căn theo giờ đề mới (An toàn 80%) Nghỉ dự phòng 1 phút ... Hoàn thành các chủ đề >=80% mới được mở khóa. ${nfdPrefix}: 100%`
+    }
+  };
+  assert.deepEqual(QuizVerifier.extractScoreFromDocument(plainWithBanner, 10), {
+    correct: 10,
+    total: 10,
+    scorePct: 100,
+    source: 'percent'
+  });
+
+  // Case 2: NFD 0% with banner (An toàn 80%) must still return 0%, never 80%
+  const plainZeroNfd = {
+    body: {
+      textContent: `QuizMaster Tự căn theo giờ đề mới (An toàn 80%) ... ${nfdPrefix}: 0%`
+    }
+  };
+  assert.deepEqual(QuizVerifier.extractScoreFromDocument(plainZeroNfd, 10), {
+    correct: 0,
+    total: 10,
+    scorePct: 0,
+    source: 'percent'
+  });
+
+  // Case 3: DOM-like doc where #qm-collector-banner is excluded by closest()/cloneNode() and .notice has NFD 100%
+  const bannerNotice = {
+    textContent: 'Tự căn theo giờ đề mới (An toàn 80%)',
+    closest: sel => (sel.includes('#qm-collector-banner') ? bannerNotice : null)
+  };
+  const lmsNotice = {
+    textContent: `${nfdPrefix}: 100%`,
+    closest: () => null
+  };
+  const domDoc = {
+    querySelectorAll: sel => (sel.includes('.notice') ? [bannerNotice, lmsNotice] : []),
+    body: {
+      textContent: `${bannerNotice.textContent} ${lmsNotice.textContent}`
+    }
+  };
+  assert.deepEqual(QuizVerifier.extractScoreFromDocument(domDoc, 10), {
+    correct: 10,
+    total: 10,
+    scorePct: 100,
+    source: 'percent'
+  });
+});
+
+test('isLegacyPoisonedBanner80Attempt quarantines only pre-v3.4.11 learning2ne1.com percent 80% attempts', () => {
+  assert.equal(QuizVerifier.isLegacyPoisonedBanner80Attempt({
+    id: 'att-old-80',
+    topicKey: 'learning2ne1.com:31',
+    scorePct: 80,
+    source: 'percent'
+  }), true);
+  assert.equal(QuizVerifier.isLegacyPoisonedBanner80Attempt({
+    id: 'att-new-80',
+    topicKey: 'learning2ne1.com:31',
+    scorePct: 80,
+    source: 'percent',
+    scoreParserVersion: 2
+  }), false);
+  assert.equal(QuizVerifier.isLegacyPoisonedBanner80Attempt({
+    id: 'att-old-100',
+    topicKey: 'learning2ne1.com:31',
+    scorePct: 100,
+    source: 'percent'
+  }), false);
+  assert.equal(QuizVerifier.isLegacyPoisonedBanner80Attempt({
+    id: 'att-old-90',
+    topicKey: 'learning2ne1.com:34',
+    scorePct: 90,
+    source: 'percent'
+  }), false);
+  assert.equal(QuizVerifier.isLegacyPoisonedBanner80Attempt({
+    id: 'att-old-frac-80',
+    topicKey: 'learning2ne1.com:31',
+    scorePct: 80,
+    source: 'fraction'
+  }), false);
+  assert.equal(QuizVerifier.isLegacyPoisonedBanner80Attempt({
+    id: 'att-test-site',
+    topicKey: 'test.learning2ne1.com:31',
+    scorePct: 80,
+    source: 'percent'
+  }), false);
+});

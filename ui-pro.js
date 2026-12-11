@@ -6420,6 +6420,9 @@
 
   /* --- In-App What's New Changelog Modal --- */
   const CHANGELOG_ENTRIES = {
+    '3.4.11': [
+      { group: 'Sua triet de loi ghi nhan 100% bi lech thanh 80% khi nop bai LMS', items: ['Ho tro chuan hoa Unicode NFD/NFC cho nhan "Diem cua ban: 100%" tren trang score_luyen_tap cua learning2ne1.com va loai bo toan bo giao dien QuizMaster (#qm-collector-banner co chu "An toan 80%") khi doc diem', 'Uu tien ghi nhan diem truoc khi chen banner quet tren trang ket qua va gan dau scoreParserVersion: 2 cho moi luot moi', 'Tu dong cach ly va don sach cac luot 80% gia cu (truoc v3.4.11) trong bo suy luan cuc bo lan Supabase ma khong anh huong cac cau da chot dung'] }
+    ],
     '3.4.10': [
       { group: 'Loại bỏ hoàn toàn 2 thẻ cũ bị kẹt mục Thiếu cột / lựa chọn', items: ['Nâng cấp absorbLegacy trong quiz-core.js để tự động gộp và ẩn các bản sao cũ không có ID và thiếu lựa chọn khi toàn bộ các mã câu hỏi thật trùng nội dung (như #8828/#8886 và #8829/#8887) đều đã thu thập đủ lựa chọn mà không làm mất đáp án riêng nào', 'Xóa sạch 2 cảnh báo ảo ở mục Thiếu cột / lựa chọn và nút Quét bù câu thiếu trên cả Kho câu hỏi lẫn trang learning2ne1.com'] }
     ],
@@ -6504,10 +6507,10 @@
 
   let activeChangelog = null;
 
-  function openChangelogModal(version = '3.4.10', opts = {}) {
+  function openChangelogModal(version = '3.4.11', opts = {}) {
     if (!hasDom()) return null;
     if (activeChangelog) activeChangelog.close();
-    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.10'];
+    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.11'];
 
     const backdrop = document.createElement('div');
     backdrop.className = 'qm-modal-backdrop';

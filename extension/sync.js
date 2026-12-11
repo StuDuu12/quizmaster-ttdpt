@@ -21,6 +21,14 @@
   const stamp = d => Date.parse(d?.lockedAt || d?.at || '') || 0;
   const hash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + s.length; };
   const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const isPoisonedAttempt = a => {
+    const fn = root.QuizVerifier?.isLegacyPoisonedBanner80Attempt;
+    if (typeof fn === 'function') return fn(a);
+    if (!a || typeof a !== 'object') return false;
+    if (Number(a.scoreParserVersion) >= 2) return false;
+    if (Number(a.scorePct) !== 80 || a.source !== 'percent') return false;
+    return String(a.topicKey || '').toLowerCase().startsWith('learning2ne1.com:');
+  };
 
   // ---------- TOTP 30 giây chuẩn RFC 6238 (kiểu Google Authenticator) ----------
   const subtle = () => (root.crypto || (typeof require !== 'undefined' ? require('node:crypto').webcrypto : null))?.subtle;
@@ -578,7 +586,7 @@
     const localAttIds = new Set((before.attempts || []).map(a => a?.id).filter(Boolean));
     const remoteAttemptsList = remoteAttemptsRow?.q?.attempts || [];
     for (const att of remoteAttemptsList) {
-      if (att?.id && !localAttIds.has(att.id)) newAttempts.push(att);
+      if (att?.id && !isPoisonedAttempt(att) && !localAttIds.has(att.id)) newAttempts.push(att);
     }
     const localDocMap = new Map((before.docs || []).map(d => [d.id, d]));
     const remoteDocsList = remoteDocsRow?.q?.docs || [];
@@ -646,11 +654,11 @@
       // Đẩy danh sách lượt nộp điểm % để cả nhóm cùng giải hệ phương trình suy luận Đúng/Sai
       const mergedAttMap = new Map();
       for (const a of [...remoteAttemptsList, ...(after.attempts || [])]) {
-        if (a?.id) mergedAttMap.set(a.id, a);
+        if (a?.id && !isPoisonedAttempt(a)) mergedAttMap.set(a.id, a);
       }
       const myAttempts = [...mergedAttMap.values()].sort((a, b) => String(b.at || '').localeCompare(String(a.at || ''))).slice(0, 200);
       attemptsHash = hash(JSON.stringify(myAttempts));
-      attemptsNeeded = myAttempts.length > 0 && state.attemptsHash !== attemptsHash && !same(myAttempts, remoteAttemptsList);
+      attemptsNeeded = (myAttempts.length > 0 || remoteAttemptsList.length > 0) && state.attemptsHash !== attemptsHash && !same(myAttempts, remoteAttemptsList);
       if (attemptsNeeded) rows.push({ key: ATTEMPTS_KEY, q: { attempts: myAttempts }, a: null, s: null });
 
       // Đẩy metadata cộng tác nhóm (__meta__) khi có thay đổi

@@ -1083,8 +1083,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.10';
-      return { ok: true, runnerApiVersion: '3.4.10', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.11';
+      return { ok: true, runnerApiVersion: '3.4.11', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 
@@ -1129,8 +1129,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.10';
-      return { ok: true, runnerApiVersion: '3.4.10', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.11';
+      return { ok: true, runnerApiVersion: '3.4.11', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 
@@ -1676,10 +1676,15 @@ async function handleRunnerMessage(message, sender) {
 }
 
 // ---------- Suy luận Đúng/Sai từ điểm % nộp bài & tự động Chốt / Loại trừ ----------
+function filterCleanAttempts(list) {
+  return (Array.isArray(list) ? list : []).filter(a => a && !QuizVerifier.isLegacyPoisonedBanner80Attempt?.(a));
+}
+
 async function recomputeDeduction(extraAttempt = null) {
   const d = await chrome.storage.local.get(['quizmaster_raw_bank', 'quizmaster_bank', QuizAI.ANSWERS_KEY, 'quizmaster_attempts']);
-  const attempts = Array.isArray(d.quizmaster_attempts) ? [...d.quizmaster_attempts] : [];
-  if (extraAttempt?.id && !attempts.some(a => a.id === extraAttempt.id)) {
+  const rawAttempts = Array.isArray(d.quizmaster_attempts) ? [...d.quizmaster_attempts] : [];
+  const attempts = filterCleanAttempts(rawAttempts);
+  if (extraAttempt?.id && !QuizVerifier.isLegacyPoisonedBanner80Attempt?.(extraAttempt) && !attempts.some(a => a.id === extraAttempt.id)) {
     attempts.unshift(extraAttempt);
   }
   const trimmed = attempts.slice(0, 200);
@@ -1730,14 +1735,14 @@ const syncStore = {
   listOutbox: async () => (typeof QuizDB !== 'undefined' && typeof QuizDB.listOutbox === 'function' ? QuizDB.listOutbox() : []),
   read: async () => {
     const d = await chrome.storage.local.get(['quizmaster_raw_bank', 'quizmaster_bank', QuizAI.ANSWERS_KEY, QuizSync.DELETED_KEY, 'quizmaster_bits', 'quizmaster_docs', 'quizmaster_attempts', 'quizmaster_meta']);
-    return { raw: d.quizmaster_raw_bank || {}, bank: d.quizmaster_bank || {}, answers: d[QuizAI.ANSWERS_KEY] || {}, deleted: d[QuizSync.DELETED_KEY] || {}, bits: d.quizmaster_bits || {}, docs: d.quizmaster_docs || [], attempts: d.quizmaster_attempts || [], meta: d.quizmaster_meta || null };
+    return { raw: d.quizmaster_raw_bank || {}, bank: d.quizmaster_bank || {}, answers: d[QuizAI.ANSWERS_KEY] || {}, deleted: d[QuizSync.DELETED_KEY] || {}, bits: d.quizmaster_bits || {}, docs: d.quizmaster_docs || [], attempts: filterCleanAttempts(d.quizmaster_attempts), meta: d.quizmaster_meta || null };
   },
   apply: ({ newRaw, newAnswers, newDeleted = {}, newBits = {}, newDocs = [], newAttempts = [], newMeta = undefined }) => queued(async () => {
     const d = await chrome.storage.local.get(['quizmaster_raw_bank', QuizAI.ANSWERS_KEY, QuizSync.DELETED_KEY, 'quizmaster_bits', 'quizmaster_docs', 'quizmaster_attempts', 'quizmaster_meta']);
     const docMap = new Map((d.quizmaster_docs || []).map(x => [x.id, x]));
     for (const doc of newDocs) if (doc?.id) docMap.set(doc.id, doc);
-    const attMap = new Map((d.quizmaster_attempts || []).map(x => [x.id, x]));
-    for (const att of newAttempts) if (att?.id) attMap.set(att.id, att);
+    const attMap = new Map(filterCleanAttempts(d.quizmaster_attempts).map(x => [x.id, x]));
+    for (const att of filterCleanAttempts(newAttempts)) if (att?.id) attMap.set(att.id, att);
     const mergedAttempts = [...attMap.values()].sort((a, b) => String(b.at || '').localeCompare(String(a.at || ''))).slice(0, 200);
     await chrome.storage.local.set({
       quizmaster_raw_bank: QuizCore.rawBankFrom(d.quizmaster_raw_bank, newRaw.map(QuizCore.toRaw)),

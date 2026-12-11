@@ -63,12 +63,61 @@
      ========================================================================= */
   function extractScoreFromDocument(doc, expectedTotal = 10) {
     if (!doc) return null;
-    const bodyText = (doc.body?.textContent || doc.textContent || '').replace(/\s+/g, ' ').trim();
-    if (!bodyText) return null;
+    const QM_NOISE_SELECTOR = '#qm-collector-banner, #qm-assistant-root, #qm-practice-lockout-banner, #qm-lockout-banner, .qm-toast, style, script, noscript';
+    const QM_UI_CLOSEST = '#qm-collector-banner, #qm-assistant-root, #qm-practice-lockout-banner, #qm-lockout-banner, .qm-toast';
+    const foldScoreText = s => String(s || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[đĐ]/g, 'd')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    const fromPct = pct => {
+      if (!Number.isFinite(pct) || pct < 0 || pct > 100) return null;
+      const total = Math.max(1, Number(expectedTotal) || 10);
+      const rawCorrect = (pct * total) / 100, correct = Math.round(rawCorrect);
+      // Chỉ chấp nhận khi % khớp sát số câu nguyên (sai số < 0.06 câu)
+      return Math.abs(rawCorrect - correct) <= 0.06 ? { correct, total, scorePct: Math.round(pct), source: 'percent' } : null;
+    };
+
+    // Ưu tiên 0A (DOM-aware): đọc trực tiếp khối thông báo điểm của LMS trước, bỏ qua UI QuizMaster.
+    if (typeof doc.querySelectorAll === 'function') {
+      try {
+        const nodes = doc.querySelectorAll('.notice, .alert, .score, main p, section p');
+        for (const el of nodes) {
+          if (typeof el?.closest === 'function' && el.closest(QM_UI_CLOSEST)) continue;
+          const foldedNode = foldScoreText(el?.textContent || '');
+          const ownDom = foldedNode.match(/\bdiem\s+cua\s+ban[^0-9]{0,16}(\d{1,3}(?:[.,]\d+)?)\s*%/i);
+          const domScore = ownDom && fromPct(Number(ownDom[1].replace(',', '.')));
+          if (domScore) return domScore;
+        }
+      } catch {}
+    }
+
+    // Làm sạch DOM khỏi UI QuizMaster & <script>/<style> trước khi đọc toàn trang (tránh chữ "An toàn 80%" trong banner).
+    let rawBodyText = '';
+    if (doc.body && typeof doc.body.cloneNode === 'function') {
+      try {
+        const clone = doc.body.cloneNode(true);
+        clone.querySelectorAll?.(QM_NOISE_SELECTOR)?.forEach(n => n.remove?.());
+        rawBodyText = clone.textContent || '';
+      } catch {
+        rawBodyText = doc.body?.textContent || doc.textContent || '';
+      }
+    } else {
+      rawBodyText = doc.body?.textContent || doc.textContent || '';
+    }
+    const foldedText = foldScoreText(rawBodyText);
+    if (!foldedText) return null;
+
+    // Ưu tiên 0B: nhãn đúng của trang điểm LMS "Điểm của bạn: 100%" (hỗ trợ cả Unicode NFD "Điểm của bạn" lẫn NFC).
+    const own = foldedText.match(/\bdiem\s+cua\s+ban[^0-9]{0,16}(\d{1,3}(?:[.,]\d+)?)\s*%/i);
+    const ownScore = own && fromPct(Number(own[1].replace(',', '.')));
+    if (ownScore) return ownScore;
 
     // Ưu tiên 1: Dạng "X / Y" gắn chữ điểm / đúng / kết quả (vd: "9/10 câu đúng", "Điểm: 8/10")
-    const fracMatch = bodyText.match(/(?:đúng|điểm|kết quả|score|chính xác)[^0-9]{0,24}(\d{1,2})\s*\/\s*(\d{1,2})/i)
-      || bodyText.match(/\b(\d{1,2})\s*\/\s*(10|15|20)\b/);
+    const fracMatch = foldedText.match(/(?:dung|diem|ket qua|score|chinh xac)[^0-9]{0,24}(\d{1,2})\s*\/\s*(\d{1,2})/i)
+      || foldedText.match(/\b(\d{1,2})\s*\/\s*(10|15|20)\b/);
     if (fracMatch) {
       const correct = Number(fracMatch[1]), total = Number(fracMatch[2]);
       if (total > 0 && correct >= 0 && correct <= total) {
@@ -76,23 +125,23 @@
       }
     }
 
-    // Ưu tiên 2: Dạng phần trăm gắn nhãn điểm/tỷ lệ/kết quả (tránh nhầm "Tỷ lệ đạt: 80%")
-    const cleaned = bodyText.replace(/tỷ lệ đạt\s*:?\s*\d+(?:[.,]\d+)?\s*%/gi, ' ');
-    const pctLabel = cleaned.match(/(?:điểm|kết quả|đạt được|tỷ lệ đúng|chính xác|hoàn thành|score)[^0-9]{0,24}(\d{1,3}(?:[.,]\d+)?)\s*%/i);
+    // Ưu tiên 2: Dạng phần trăm gắn nhãn điểm/tỷ lệ/kết quả (tránh nhầm "Tỷ lệ đạt: 80%" hoặc "An toàn 80%")
+    const cleaned = foldedText.replace(/(?:ty le dat|an toan|bao toan|dieu kien dat|xac suat hien tai|dat|toi thieu|yeu cau|moc|tu|>=|≥)\s*:?\s*(?:>=|≥)?\s*\d+(?:[.,]\d+)?\s*%/gi, ' ');
+    const pctLabel = cleaned.match(/(?:diem|ket qua|dat duoc|ty le dung|chinh xac|hoan thanh|score)[^0-9]{0,24}(\d{1,3}(?:[.,]\d+)?)\s*%/i);
     const pctAny = pctLabel || cleaned.match(/\b(100|\d{1,2}(?:[.,]\d+)?)\s*%/);
     if (pctAny) {
-      const pct = Number(String(pctAny[1]).replace(',', '.'));
-      if (Number.isFinite(pct) && pct >= 0 && pct <= 100) {
-        const total = Math.max(1, Number(expectedTotal) || 10);
-        const rawCorrect = (pct * total) / 100;
-        const correct = Math.round(rawCorrect);
-        // Chỉ chấp nhận khi % khớp sát số câu nguyên (sai số < 0.06 câu)
-        if (Math.abs(rawCorrect - correct) <= 0.06) {
-          return { correct, total, scorePct: Math.round(pct), source: 'percent' };
-        }
-      }
+      return fromPct(Number(String(pctAny[1]).replace(',', '.')));
     }
     return null;
+  }
+
+  // Nhận diện các bản ghi lượt 80% giả bị kẹt trước v3.4.11 do banner QuizMaster "(An toàn 80%)" chen trước nhãn NFD của LMS.
+  function isLegacyPoisonedBanner80Attempt(att) {
+    if (!att || typeof att !== 'object') return false;
+    if (Number(att.scoreParserVersion) >= 2) return false;
+    if (Number(att.scorePct) !== 80 || att.source !== 'percent') return false;
+    const topicKey = String(att.topicKey || '').toLowerCase();
+    return topicKey.startsWith('learning2ne1.com:');
   }
 
   /* =========================================================================
@@ -3099,6 +3148,7 @@
     canonicalAnswer,
     formatAnswerPreview,
     extractScoreFromDocument,
+    isLegacyPoisonedBanner80Attempt,
     solveAttempts,
     findWrongProofForValue,
     reconcileDraftsWithDeduction,

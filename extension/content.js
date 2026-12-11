@@ -700,7 +700,7 @@
       let newlyFlaggedWrong = 0;
       if (isFreshPending) {
         pending.recorded = true;
-        const attempt = { ...pending, ...score, recordedAt: new Date().toISOString() };
+        const attempt = { ...pending, ...score, scoreParserVersion: 2, recordedAt: new Date().toISOString() };
         if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
           await chrome.runtime.sendMessage({ type: 'quizmaster_pending_mark_recorded', snap: pending }).catch(() => {});
           const res = await chrome.runtime.sendMessage({ type: 'quizmaster_record_attempt', attempt }).catch(() => null);
@@ -1460,6 +1460,10 @@
       }
       bindOverlayToggleShortcut();
       const path = window.location.pathname.toLowerCase();
+      const isScoreRoute = /score|show_score/.test(path);
+      if (isScoreRoute) {
+        captureSubmittedScoreIfAny().catch(() => {});
+      }
       const hasTopicLinks = !!document.querySelector('a[href*="luyentap.php"]');
       if (path.includes("score") || path.includes("luyentap") || path.includes("luyen_tap") || /chude_\d+/.test(path) || hasTopicLinks || document.querySelector(".practice-question-row")) {
         initScraperMode();
@@ -1467,7 +1471,9 @@
       if (path.includes("luyentap") || document.getElementById("practicePager") || document.getElementById("nd")) {
         initPracticeHelper();
       }
-      captureSubmittedScoreIfAny().catch(() => {});
+      if (!isScoreRoute) {
+        captureSubmittedScoreIfAny().catch(() => {});
+      }
       initRunnerBridge().catch(() => {});
       if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
         chrome.runtime.sendMessage({ type: "quizmaster_sync_if_stale", maxAgeMs: 25000 }).catch(() => {});

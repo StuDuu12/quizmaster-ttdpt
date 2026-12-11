@@ -630,3 +630,55 @@ test('pullTest reads only the "-test" group, for the Trang test tab', async () =
   assert.deepEqual((await S.pullTest(cfg('nhom-ca-lop-01-test'), srv)).rows.length, 2);   // nhập thẳng mã "-test" cũng xem được
   assert.deepEqual(await S.pullTest({ ...cfg(), enabled: false }, srv), { group: '', rows: [] });
 });
+
+test('sync quarantines pre-v3.4.11 poisoned banner-80% attempts while keeping v2 80% and real 100% attempts', async () => {
+  const srv = fakeServer();
+  const attemptClient = (initial = {}) => {
+    const db = { raw: initial.raw || {}, bank: initial.bank || {}, answers: initial.answers || {}, deleted: initial.deleted || {}, bits: initial.bits || {}, attempts: initial.attempts || [], state: {} };
+    return {
+      db,
+      getState: async () => db.state,
+      setState: async s => { db.state = s; },
+      read: async () => JSON.parse(JSON.stringify({ raw: db.raw, bank: db.bank, answers: db.answers, deleted: db.deleted, bits: db.bits, attempts: db.attempts })),
+      apply: async ({ newRaw, newAnswers, newDeleted = {}, newBits = {}, newAttempts = [] }) => {
+        db.raw = Q.rawBankFrom(db.raw, newRaw);
+        Object.assign(db.answers, newAnswers);
+        Object.assign(db.deleted, newDeleted);
+        Object.assign(db.bits, newBits);
+        if (newAttempts.length) {
+          const map = new Map(db.attempts.map(a => [a.id, a]));
+          for (const a of newAttempts) if (a?.id) map.set(a.id, a);
+          db.attempts = [...map.values()];
+        }
+      }
+    };
+  };
+
+  const poisoned80 = { id: 'att-poisoned', topicKey: 'learning2ne1.com:31', scorePct: 80, correct: 8, total: 10, source: 'percent', at: '2026-12-11T07:32:29Z', items: [] };
+  const valid100 = { id: 'att-real-100', topicKey: 'learning2ne1.com:31', scorePct: 100, correct: 10, total: 10, source: 'percent', at: '2026-12-11T07:30:00Z', items: [] };
+  const validV2_80 = { id: 'att-v2-80', topicKey: 'learning2ne1.com:34', scorePct: 80, correct: 8, total: 10, source: 'percent', scoreParserVersion: 2, at: '2026-12-11T08:05:00Z', items: [] };
+
+  // Seed Supabase __attempts__ with poisoned + clean records
+  const seed = attemptClient({ raw: Q.rawBankFrom({}, [mcq('1')]) });
+  await S.run(cfg(), seed, srv);
+  const gRowKey = 'nhom-ca-lop-01|__attempts__';
+  srv.rows.set(gRowKey, {
+    group_code: 'nhom-ca-lop-01',
+    key: '__attempts__',
+    q: { attempts: [poisoned80, valid100, validV2_80] },
+    a: null,
+    s: null,
+    updated_at: new Date().toISOString()
+  });
+
+  const peer = attemptClient({ attempts: [] });
+  await S.run(cfg(), peer, srv);
+  const peerIds = peer.db.attempts.map(a => a.id);
+  assert.equal(peerIds.includes('att-poisoned'), false, 'poisoned banner-80% attempt must not be pulled');
+  assert.equal(peerIds.includes('att-real-100'), true, 'real 100% attempt must be kept');
+  assert.equal(peerIds.includes('att-v2-80'), true, 'v2 80% attempt must be kept');
+
+  const pushedIds = (srv.rows.get(gRowKey)?.q?.attempts || []).map(a => a.id);
+  assert.equal(pushedIds.includes('att-poisoned'), false, 'Supabase __attempts__ must scrub poisoned banner-80% attempts on sync');
+  assert.deepEqual(pushedIds.sort(), ['att-real-100', 'att-v2-80'].sort());
+});
