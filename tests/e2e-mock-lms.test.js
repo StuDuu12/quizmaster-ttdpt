@@ -549,6 +549,7 @@ describe('E2E Mock LMS (learning2ne1.com) integration', () => {
   let baseUrl;
   let requestLog = [];
   let throttleHits = 0;
+  let lockedBits = new Set();
 
   before(async () => {
     server = http.createServer((req, res) => {
@@ -563,6 +564,10 @@ describe('E2E Mock LMS (learning2ne1.com) integration', () => {
       if (u.pathname === '/view/luyentap.php') {
         const bitId = u.searchParams.get('id_learning_bit_khoa_hoc') || '31';
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        if (lockedBits.has(bitId)) {
+          res.end('<html><body><div class="alert alert-danger">Bạn đã trượt chưa đạt 80% quá 3 lần nên bài luyện tập đã bị khóa 12 giờ. Vui lòng quay lại sau.</div></body></html>');
+          return;
+        }
         res.end(renderPracticeHtml(bitId));
         return;
       }
@@ -834,6 +839,114 @@ describe('E2E Mock LMS (learning2ne1.com) integration', () => {
     // Strict safety: ZERO POST requests to score_luyen_tap.html!
     const posts = requestLog.filter(r => r.method === 'POST' || r.url.includes('score_luyen_tap'));
     assert.equal(posts.length, 0, 'Raw scan must NEVER send POST or touch score_luyen_tap.html');
+  });
+
+  test('QuizCollector skips LMS-locked topics cleanly and stops without infinite retry when all topics are locked', async () => {
+    const runWithLockedBits = async (bitsToLock, continuous) => {
+      lockedBits = new Set(bitsToLock);
+      requestLog = [];
+      const storageMap = new Map();
+      const sessionMap = new Map();
+      const localStorage = {
+        getItem: k => (storageMap.has(k) ? storageMap.get(k) : null),
+        setItem: (k, v) => storageMap.set(k, String(v)),
+        removeItem: k => storageMap.delete(k)
+      };
+      const sessionStorage = {
+        getItem: k => (sessionMap.has(k) ? sessionMap.get(k) : null),
+        setItem: (k, v) => sessionMap.set(k, String(v)),
+        removeItem: k => sessionMap.delete(k)
+      };
+      const courseUrl = `${baseUrl}/view/chude_8.html`;
+      const doc = parseHtml(renderCourseHtml(), courseUrl);
+      let clock = 600000;
+      let memBank = {};
+      const timers = new Set();
+      const origSetTimeout = setTimeout;
+      const ctx = {
+        URL,
+        URLSearchParams,
+        console,
+        setTimeout: (fn, ms) => { const id = origSetTimeout(fn, ms); timers.add(id); return id; },
+        clearTimeout: id => { timers.delete(id); clearTimeout(id); },
+        setInterval,
+        clearInterval,
+        AbortController,
+        fetch: localOnlyFetch,
+        DOMParser: class { parseFromString(h) { return parseHtml(h, courseUrl); } },
+        MutationObserver: class { observe() {} disconnect() {} },
+        document: doc,
+        localStorage,
+        sessionStorage,
+        chrome: {},
+        crypto: { randomUUID: () => 'e2e-lock-uuid' },
+        addEventListener: () => {},
+        navigator: {
+          locks: {
+            request: async (_name, _opts, cb) => cb({ name: 'quizmaster-test-scan' })
+          }
+        },
+        location: new URL(courseUrl)
+      };
+      ctx.globalThis = ctx;
+      ctx.window = ctx;
+      vm.createContext(ctx);
+
+      try {
+        for (const file of ['quiz-core.js', 'verifier.js', 'scan-policy.js', 'collector.js']) {
+          vm.runInContext(fs.readFileSync(path.join(extDir, file), 'utf8'), ctx, { filename: file });
+        }
+        const collector = ctx.QuizCollector.create({
+          getBank: () => memBank,
+          saveBank: async next => { memBank = next; },
+          toast: () => {},
+          clock: {
+            now: () => clock,
+            sleep: async ms => { clock += ms; },
+            operationTimeoutMs: 5000
+          }
+        });
+        await collector.init();
+        doc.getElementById('qm-practice-url').value = courseUrl;
+        doc.getElementById('qm-all-bits').checked = true;
+        doc.getElementById('qm-continuous').checked = continuous;
+        doc.getElementById('qm-auto-resume').checked = true;
+        doc.getElementById('qm-request-delay').value = '3';
+
+        const rawBtn = doc.getElementById('qm-start-raw');
+        rawBtn.click();
+        const waitStart = Date.now();
+        while (rawBtn.disabled && Date.now() - waitStart < 5000) {
+          await new Promise(r => origSetTimeout(r, 15));
+        }
+        assert.equal(rawBtn.disabled, false, 'Collector should finish/stop cleanly within timeout');
+        return {
+          raw: JSON.parse(localStorage.getItem('quizmaster_raw_bank') || '{}'),
+          scanState: JSON.parse(localStorage.getItem('quizmaster_scan') || '{}'),
+          progressText: doc.getElementById('qm-scan-progress')?.textContent || '',
+          pillsHtml: doc.getElementById('qm-topic-pills')?.innerHTML || '',
+          stopDisabled: doc.getElementById('qm-stop-scan')?.disabled
+        };
+      } finally {
+        for (const id of timers) clearTimeout(id);
+        lockedBits.clear();
+      }
+    };
+
+    // Case A: Topic 31 is LMS-locked while 34 and 45 stay unlocked -> skips 31 cleanly & harvests 8 questions from 34 + 45
+    const partial = await runWithLockedBits(['31'], false);
+    assert.equal(Object.keys(partial.raw).length, 8, 'Should skip locked bit 31 and harvest 8 questions from bits 34 & 45');
+    assert.equal(partial.scanState.topicStats['127.0.0.1:31']?.locked, true);
+    assert.match(partial.scanState.topicStats['127.0.0.1:31']?.lockReason || '', /khóa 12 giờ/i);
+    assert.match(partial.pillsHtml, /\(khóa LMS\)/);
+
+    // Case B: All 3 topics LMS-locked even with continuous + autoResume ON -> stops immediately without 20s infinite retry loop
+    const allLocked = await runWithLockedBits(['31', '34', '45'], true);
+    assert.equal(Object.keys(allLocked.raw).length, 0);
+    assert.equal(allLocked.scanState.lmsLockedAll, true, 'Must persist lmsLockedAll flag');
+    assert.match(allLocked.progressText, /Tất cả chủ đề đang bị hệ thống LMS khóa/);
+    assert.doesNotMatch(allLocked.progressText, /Tự động tiếp tục sau/i, 'Must NOT schedule 20s infinite auto-retry loop when all topics are locked');
+    assert.equal(allLocked.stopDisabled, true, 'Stop button must be disabled when fatal lockout halts auto-retry');
   });
 
   test('QuizComputeWorker handles ping, solveAttempts, clusterFamilies, findNearDuplicates, and unknown op cleanly', () => {

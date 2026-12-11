@@ -46,10 +46,10 @@ function loadPopupBundle() {
   return ctx;
 }
 
-test('manifest is MV3-clean v3.4.15 with tabs, sidePanel, contextMenus, notifications, web-bridge, and commands alongside Nordic popup.html', () => {
+test('manifest is MV3-clean v3.4.16 with tabs, sidePanel, contextMenus, notifications, web-bridge, and commands alongside Nordic popup.html', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '3.4.15');
+  assert.equal(manifest.version, '3.4.16');
   assert.ok(manifest.background?.service_worker);
   assert.ok(Array.isArray(manifest.content_scripts) && manifest.content_scripts.length >= 2);
   for (const perm of ['storage', 'tabs', 'activeTab', 'alarms', 'sidePanel', 'contextMenus', 'notifications']) {
@@ -80,7 +80,7 @@ test('manifest is MV3-clean v3.4.15 with tabs, sidePanel, contextMenus, notifica
   assert.ok(manifest.commands?.['open-sidepanel'], 'Missing open-sidepanel command');
 
   const popupHtml = fs.readFileSync(path.join(extDir, 'popup.html'), 'utf8');
-  assert.match(popupHtml, />v3\.4\.15</);
+  assert.match(popupHtml, />v3\.4\.16</);
   assert.match(popupHtml, /id="btn-open-runner"/);
   assert.match(popupHtml, /class="qm-brand-hairline"/);
   assert.match(popupHtml, /stroke="#FFFFFF"/);
@@ -375,6 +375,27 @@ test('v3.0.0 Collector Drift Detector, Session Expiry, Mini-Dock Summary, and Ve
   assert.equal(C.isSessionExpiredResponse('https://learning2ne1.com/view/dangnhap.html', '<html></html>'), true);
   assert.equal(C.isSessionExpiredResponse('https://learning2ne1.com/view/chude_8.html', '<input type="password">'), true);
   assert.equal(C.isSessionExpiredResponse('https://learning2ne1.com/view/chude_8.html', '<div>OK</div>'), false);
+
+  // v3.4.16: Null-safe LMS empty/lockout page reason detector
+  assert.equal(typeof C.extractLmsEmptyPageReason, 'function');
+  assert.equal(C.extractLmsEmptyPageReason(null, '').kind, 'empty');
+  assert.equal(C.extractLmsEmptyPageReason({}, '').kind, 'empty');
+  const lockDoc = {
+    body: { textContent: 'Thông báo hệ thống: Bạn đã không đạt 80% quá 3 lần nên bài luyện tập bị khóa 12 giờ.' },
+    querySelectorAll: () => [{ textContent: 'Bạn đã không đạt 80% quá 3 lần nên bài luyện tập bị khóa 12 giờ.' }]
+  };
+  const lockRes = C.extractLmsEmptyPageReason(lockDoc, 'https://learning2ne1.com/view/luyentap.php?id_learning_bit_khoa_hoc=31');
+  assert.equal(lockRes.kind, 'lms_locked');
+  assert.match(lockRes.message, /khóa 12 giờ/i);
+  const loginRes = C.extractLmsEmptyPageReason({ body: { textContent: 'Vui lòng đăng nhập tài khoản để tiếp tục' }, querySelectorAll: () => [] }, 'https://learning2ne1.com/view/dangnhap.html');
+  assert.equal(loginRes.kind, 'session_expired');
+  const noticeDoc = {
+    body: { textContent: 'Hệ thống đang bảo trì định kỳ máy chủ.' },
+    querySelectorAll: sel => (sel.includes('.alert') ? [{ textContent: 'Hệ thống đang bảo trì định kỳ máy chủ.' }] : [])
+  };
+  const noticeRes = C.extractLmsEmptyPageReason(noticeDoc, 'https://learning2ne1.com/view/luyentap.php?id_learning_bit_khoa_hoc=31');
+  assert.equal(noticeRes.kind, 'notice');
+  assert.match(noticeRes.message, /bảo trì định kỳ/i);
 
   // Mini-Dock 1-line summary
   const nowMs = Date.parse('2026-12-05T15:00:00Z');

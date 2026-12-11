@@ -382,6 +382,51 @@
     return /phiên đăng nhập|hết hạn|dangnhap/i.test(String(err.message || err));
   }
 
+  function extractLmsEmptyPageReason(doc, urlStr = '') {
+    const fallbackMsg = 'Không đọc được câu hỏi; bài có thể đang bị hệ thống LMS khóa hoặc chưa mở.';
+    if (!doc) return { kind: 'empty', message: fallbackMsg };
+    const bodyText = Q.clean(doc?.body?.textContent || doc?.documentElement?.textContent || doc?.textContent || '');
+    const bodyHtml = String(doc?.body?.innerHTML || doc?.documentElement?.innerHTML || '');
+    if (
+      isSessionExpiredResponse(urlStr, bodyHtml || bodyText) ||
+      /(?:vui lòng đăng nhập|đăng nhập tài khoản|đăng nhập để tiếp tục|phiên đăng nhập đã hết hạn)/i.test(bodyText)
+    ) {
+      return { kind: 'session_expired', message: SESSION_EXPIRED_MSG };
+    }
+
+    const runnerLockMsg = globalThis.QuizRunner?.detectLmsLockoutMessage?.(urlStr, bodyText, 0) || '';
+    const folded = Q.fold(bodyText);
+    const lockPatFolded = /(?:bi khoa|tam khoa|khoa luyen tap|vuot qua\s*so lan|qua\s*3\s*lan|chua dat\s*80%|cho\s*(?:du\s*)?12\s*(?:gio|tieng|h)|het luot|chua mo khoa|khong co quyen|ban khong the lam bai|vui long quay lai sau)/i;
+    const noticeSelectors = '.alert, .alert-danger, .alert-warning, .notice, .warning, .error, .message, .notification, .card-body p, main p, #nd';
+    const pickNoticeText = matchPat => {
+      try {
+        if (typeof doc.querySelectorAll !== 'function') return '';
+        const nodes = [...doc.querySelectorAll(noticeSelectors)];
+        for (const el of nodes) {
+          const t = Q.clean(el?.textContent || '');
+          if (!t || t.length < 8) continue;
+          if (/^(?:trang chủ|đăng xuất|tài khoản|menu|tiếp tục luyện tập)$/i.test(t)) continue;
+          if (!matchPat || matchPat.test(Q.fold(t))) {
+            return t.length > 180 ? t.slice(0, 177) + '...' : t;
+          }
+        }
+      } catch {}
+      return '';
+    };
+
+    if (runnerLockMsg || lockPatFolded.test(folded)) {
+      const snippet = pickNoticeText(lockPatFolded) || runnerLockMsg || (bodyText.length > 180 ? bodyText.slice(0, 177) + '...' : bodyText);
+      return { kind: 'lms_locked', message: snippet || fallbackMsg };
+    }
+
+    const noticeSnippet = pickNoticeText(null);
+    if (noticeSnippet) {
+      return { kind: 'notice', message: noticeSnippet };
+    }
+
+    return { kind: 'empty', message: fallbackMsg };
+  }
+
   function normalizedSetSignature(arr) {
     return JSON.stringify([...new Set((arr || []).map(v => Q.normalize(typeof v === 'object' ? v?.text : v)).filter(Boolean))].sort());
   }
@@ -486,6 +531,7 @@
     const remWake = Math.max(0, Math.ceil(((stateOrPreview?.wakeAt || 0) - nowMs) / 1000));
     let statusPart = 'Sẵn sàng';
     if (stateOrPreview?.sessionExpired) statusPart = 'Hết phiên đăng nhập';
+    else if (stateOrPreview?.lmsLockedAll) statusPart = 'Hệ thống LMS đang khóa';
     else if (remWake > 0) statusPart = `Đang nghỉ ${remWake}s`;
     else if (stateOrPreview?.status === 'cycle_complete') statusPart = 'Hoàn tất';
     else if (stateOrPreview?.status === 'running') statusPart = `Đang quét (lượt ${stateOrPreview.rounds || 0})`;
@@ -532,8 +578,9 @@
     let autoResumeTimer = null;
     const isLiveLearningHost = () => /(^|\.)learning2ne1\.com$/i.test(location.hostname);
     function isFatalAutoResumeError(err) {
+      if (err?.code === 'LMS_LOCKED_ALL' || err?.code === 'SESSION_EXPIRED') return true;
       const msg = String(err?.message || err || '');
-      return /401|403|đăng nhập|login|challenge|bảo vệ|xác minh|cloudflare|Một tab khác đang quét|Extension context invalidated|Mất kết nối với tiện ích|không hợp lệ|chưa hỗ trợ khóa/i.test(msg);
+      return /401|403|đăng nhập|login|challenge|bảo vệ|xác minh|cloudflare|Một tab khác đang quét|Extension context invalidated|Mất kết nối với tiện ích|không hợp lệ|chưa hỗ trợ khóa|đang bị hệ thống LMS khóa|tất cả chủ đề đang bị khóa/i.test(msg);
     }
     function clearAutoResumeTimer() {
       if (autoResumeTimer) { clearTimeout(autoResumeTimer); autoResumeTimer = null; }
@@ -645,9 +692,11 @@
         pills.innerHTML = stats.map(t => {
           const have = t.have || 0, cap = t.poolSize ? `/${t.poolSize}` : '';
           const pct = t.poolSize > 0 ? Math.min(100, Math.round((have / t.poolSize) * 100)) : (t.done ? 100 : 0);
-          const badge = t.done ? ' ✓' : ` (lượt ${t.rounds || 0})`;
+          const badge = t.locked ? ' (khóa LMS)' : t.done ? ' ✓' : ` (lượt ${t.rounds || 0})`;
+          const cls = t.locked ? ' is-locked' : t.done ? ' is-done' : state?.urls?.[state?.targetIndex] === t.url ? ' is-active' : '';
+          const tip = t.locked && t.lockReason ? ` title="${escapeCollectorHtml(t.lockReason)}"` : '';
           const title = escapeCollectorHtml(Q.clean(t.title || ('Chủ đề ' + t.bitId)));
-          return `<span class="qm-topic-pill${t.done ? ' is-done' : state?.urls?.[state?.targetIndex] === t.url ? ' is-active' : ''}"><span class="qm-topic-bar" style="width:${pct}%"></span><span class="qm-topic-label">${title}: <b>${have}${cap}</b>${badge}</span></span>`;
+          return `<span class="qm-topic-pill${cls}"${tip}><span class="qm-topic-bar" style="width:${pct}%"></span><span class="qm-topic-label">${title}: <b>${have}${cap}</b>${badge}</span></span>`;
         }).join('');
       }
       const step = document.getElementById('qm-scan-step');
@@ -955,7 +1004,7 @@
           QuizScanPolicy.applyRestSettings(state, restSettings(), now());
           state.blockedUntil = Math.max(state.blockedUntil || 0, sharedCooldown);
           deadline = now() + state.settings.minutes * 60000;
-          state.status = 'running'; state.lastError = ''; state.sessionExpired = false; state.velocity ||= []; await checkpoint();
+          state.status = 'running'; state.lastError = ''; state.sessionExpired = false; state.lmsLockedAll = false; state.velocity ||= []; await checkpoint();
           record('Đã bắt đầu phiên quét. Số bài đã lưu chỉ tăng sau khi lưu xong đề.');
           client = QuizScanPolicy.createClient({ now, sleep: (ms, label) => pause(ms, state.blockedUntil > now() && label === 'Chờ trước yêu cầu tiếp theo' ? 'Chờ bảo vệ máy chủ hoặc giới hạn từ phiên trước' : label), intervalMs: state.settings.intervalMs, blockedUntil: state.blockedUntil, lastResponse: state.lastResponse,
             onAttempt: info => {
@@ -1010,6 +1059,9 @@
               poolSize, have,
               rounds: prev.rounds || 0,
               stale: prev.stale || 0,
+              locked: resume ? !!prev.locked : false,
+              lockReason: resume ? (prev.lockReason || '') : '',
+              emptyFails: resume ? (prev.emptyFails || 0) : 0,
               done: !!(poolSize > 0 && have >= poolSize)
             };
           }
@@ -1017,6 +1069,16 @@
             const u = new URL(url);
             return state.topicStats[`${u.hostname}:${u.searchParams.get('id_learning_bit_khoa_hoc') || ''}`];
           };
+          if (state.urls.length && state.urls.every(u => statOf(u)?.locked)) {
+            for (const url of state.urls) {
+              const st = statOf(url);
+              if (!st) continue;
+              st.locked = false;
+              st.lockReason = '';
+              st.emptyFails = 0;
+              st.done = !!(st.poolSize > 0 && st.have >= st.poolSize);
+            }
+          }
           await checkpoint();
           const liveHost = isLiveLearningHost();
           let transientErrors = 0;
@@ -1039,11 +1101,20 @@
               const continuousLoop = !!(state.settings.continuous && !state.settings.backfillOnly);
               for (const [tk, st] of Object.entries(state.topicStats || {})) {
                 st.have = freshCounts[tk] ?? st.have;
+                if (st.locked) {
+                  st.done = true;
+                  continue;
+                }
                 st.done = (state.settings.backfillOnly || continuousLoop) ? false : !!(st.poolSize > 0 && st.have >= st.poolSize);
                 if (!st.done) {
                   st.rounds = 0; st.stale = 0; anyRemaining = true;
                   if (st.nextFreshAt && st.nextFreshAt < earliestFreshAt) earliestFreshAt = st.nextFreshAt;
                 }
+              }
+              const statsValues = Object.values(state.topicStats || {});
+              if (statsValues.length > 0 && statsValues.every(t => t.locked)) {
+                const firstReason = statsValues.find(t => t.lockReason)?.lockReason || 'Không đọc được câu hỏi.';
+                throw Object.assign(new Error(`Tất cả chủ đề đang bị hệ thống LMS khóa: ${firstReason}`), { code: 'LMS_LOCKED_ALL' });
               }
               if (!state.settings.backfillOnly && !continuousLoop && !anyRemaining && Object.keys(state.topicStats || {}).length > 0 && Object.values(state.topicStats).every(t => t.poolSize > 0)) {
                 record('Đã thu thập đủ 100% câu hỏi ở tất cả chủ đề!');
@@ -1090,10 +1161,50 @@
             }
             const rich = capture(quiz.doc, quiz.url);
             state.readQuestions = (state.readQuestions || 0) + rich.length;
+            if (!rich.length && state.settings.rawOnly) {
+              const emptyReason = extractLmsEmptyPageReason(quiz.doc, quiz.url);
+              if (emptyReason.kind === 'session_expired') {
+                throw Object.assign(new Error(SESSION_EXPIRED_MSG), { code: 'SESSION_EXPIRED' });
+              }
+              if (emptyReason.kind === 'lms_locked' || emptyReason.kind === 'notice') {
+                if (curStat) {
+                  curStat.locked = true;
+                  curStat.lockReason = emptyReason.message;
+                  curStat.done = true;
+                }
+                record(`${topicLabel}: ${emptyReason.message} (bỏ qua chủ đề này).`);
+                state.targetIndex++; state.roundInTarget = 0; state.stale = 0; await checkpoint();
+                if (state.urls.every(u => statOf(u)?.locked)) {
+                  throw Object.assign(new Error(`Tất cả chủ đề đang bị hệ thống LMS khóa: ${emptyReason.message}`), { code: 'LMS_LOCKED_ALL' });
+                }
+                continue;
+              }
+              if (curStat) curStat.emptyFails = (curStat.emptyFails || 0) + 1;
+              if (state.urls.length > 1 && curStat && curStat.emptyFails < 2) {
+                record(`${topicLabel}: ${emptyReason.message} (tạm chuyển sang chủ đề tiếp theo).`);
+                state.targetIndex++; state.roundInTarget = 0; state.stale = 0; await checkpoint();
+                continue;
+              }
+              if (curStat) {
+                curStat.locked = true;
+                curStat.lockReason = emptyReason.message;
+                curStat.done = true;
+              }
+              state.targetIndex++; state.roundInTarget = 0; state.stale = 0; await checkpoint();
+              if (!curStat || state.urls.every(u => statOf(u)?.locked)) {
+                throw Object.assign(new Error(`Không đọc được câu hỏi ở tất cả chủ đề (${emptyReason.message}). Kiểm tra xem tài khoản có đang bị khóa 12 giờ hay không.`), { code: 'LMS_LOCKED_ALL' });
+              }
+              record(`${topicLabel}: ${emptyReason.message} (bỏ qua chủ đề này).`);
+              continue;
+            }
+            if (rich.length && curStat) {
+              curStat.emptyFails = 0;
+              curStat.locked = false;
+              curStat.lockReason = '';
+            }
             step(`Đã đọc ${rich.length} câu (${topicLabel}); đang lưu vào ngân hàng…`);
             record(`Đọc được ${rich.length} câu từ ${topicLabel}${quiz.timeLimitSec ? ` (đề mới sau ${quiz.timeLimitSec}s)` : ''}.`);
             if (state.settings.rawOnly) {
-              if (!rich.length) throw new Error('Không đọc được câu hỏi; hãy kiểm tra quyền truy cập bài.');
               const beforeMissing = await getIncompleteQuestions();
               const result = await saveRaw(rich);
               const afterMissing = await getIncompleteQuestions();
@@ -1191,6 +1302,7 @@
           state.status = stopped ? 'stopped' : 'paused';
           if (stopped) state.userStopped = true;
           if (expired) state.sessionExpired = true;
+          if (err?.code === 'LMS_LOCKED_ALL') state.lmsLockedAll = true;
           state.lastError = displayErr;
           state.currentStep = stopped ? 'Đã dừng theo yêu cầu.' : expired ? SESSION_EXPIRED_MSG : 'Tạm dừng do lỗi; xem nhật ký bên dưới.';
           try { await checkpoint(); saved = true; } catch {}
@@ -1402,7 +1514,7 @@
       // Tự động tiếp tục không cần bấm trên trang learning2ne1 khi mở lại trang / F5 / mở từ nút Quét bù (#backfill)
       const wantsBackfill = location.hash === '#backfill' && missingCountAtInit > 0;
       const autoResumeEnabled = document.getElementById('qm-auto-resume')?.checked !== false;
-      const shouldAutoContinue = isLiveLearningHost() && (wantsBackfill || (autoResumeEnabled && !savedPreview?.userStopped && !savedPreview?.sessionExpired && savedPreview?.status !== 'cycle_complete' && (
+      const shouldAutoContinue = isLiveLearningHost() && (wantsBackfill || (autoResumeEnabled && !savedPreview?.userStopped && !savedPreview?.sessionExpired && !savedPreview?.lmsLockedAll && savedPreview?.status !== 'cycle_complete' && (
         (savedPreview?.schema === 2 && savedPreview?.settings?.rawOnly && savedPreview?.status !== 'stopped') ||
         (!savedPreview && /chude_\d+|luyen_tap_learning_bit/i.test(location.pathname))
       )));
@@ -1428,10 +1540,13 @@
       document.getElementById('qm-btn-openpractice').addEventListener('click', () => window.open(chrome.runtime.getURL('practice.html') + (state?.settings?.rawOnly || location.hostname === 'learning2ne1.com' ? '#raw' : ''), '_blank'));
       // Some result tables are inserted after document_idle.
       let timer;
-      new MutationObserver(mutations => {
-        if (!mutations.some(m => [...m.addedNodes].some(n => n.nodeType === 1 && (n.matches?.('tr,table,tbody') || n.querySelector?.('.practice-question-row'))))) return;
-        clearTimeout(timer); timer = setTimeout(async () => { if (!running) await collect(document, rich); }, 400);
-      }).observe(document.body, { childList: true, subtree: true });
+      const rootObserveTarget = document.body || document.documentElement;
+      if (rootObserveTarget) {
+        new MutationObserver(mutations => {
+          if (!mutations.some(m => [...m.addedNodes].some(n => n.nodeType === 1 && (n.matches?.('tr,table,tbody') || n.querySelector?.('.practice-question-row'))))) return;
+          clearTimeout(timer); timer = setTimeout(async () => { if (!running) await collect(document, rich); }, 400);
+        }).observe(rootObserveTarget, { childList: true, subtree: true });
+      }
     }
     // Cùng chỗ lưu với trang Kho (QuizAI.SETTINGS_KEY); background đọc để tự trả lời câu mới.
     async function initAISettings() {
@@ -1456,6 +1571,7 @@
     applyDriftCheck,
     isSessionExpiredResponse,
     isSessionExpiredError,
+    extractLmsEmptyPageReason,
     renderVelocitySparklineSVG,
     formatMiniDockSummary,
     pulseRoundSaved,

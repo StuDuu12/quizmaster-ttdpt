@@ -252,6 +252,8 @@
 #qm-collector-banner .qm-topic-pill.is-active .qm-topic-bar { background: rgba(37, 99, 235, 0.14); }
 #qm-collector-banner .qm-topic-pill.is-done { color: var(--qm-ok); background: var(--qm-ok-soft); border-color: var(--qm-ok-border); }
 #qm-collector-banner .qm-topic-pill.is-done .qm-topic-bar { background: rgba(5, 150, 105, 0.14); }
+#qm-collector-banner .qm-topic-pill.is-locked { color: var(--qm-danger); background: var(--qm-danger-soft); border-color: var(--qm-danger-border); }
+#qm-collector-banner .qm-topic-pill.is-locked .qm-topic-bar { background: rgba(225, 29, 72, 0.12); }
 #qm-collector-banner .qm-topic-label { position: relative; z-index: 1; }
 
 /* ---------- v3.0.0 / v3.3.0 Mini-Dock Floating Pill & Velocity Sparkline ---------- */
