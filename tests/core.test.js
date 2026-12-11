@@ -150,4 +150,23 @@ test('cleanTopic collapses concatenated duplicates and splitBanks heals incomple
   const fullReal = { type: 'multiplechoice', questionId: '50', question: 'Đơn vị nhỏ nhất là gì?', sourceUrl: 'https://learning2ne1.com/view/luyentap.php', options: ['Bit', 'Byte', 'KB'] };
   const borrowed = Q.splitBanks(Q.bankFrom({}, [oldTestNoOpts]), Q.rawBankFrom({}, [fullReal]));
   assert.ok(borrowed.all.every(q => q.options?.length === 3));
+
+  // 5) Unidentified legacy record without options is dropped once every distinct structured questionId already exists without losing unique verified answers
+  const legMissing = { type: 'multiplechoice', question: 'Động vật trao đổi thông tin qua gì?' };
+  const idA = { type: 'multiplechoice', questionId: '8828', question: 'Động vật trao đổi thông tin qua gì?', sourceUrl: 'https://learning2ne1.com/view/luyentap.php', options: ['Âm thanh', 'Mùi hương', 'Cử chỉ'] };
+  const idB = { type: 'multiplechoice', questionId: '8886', question: 'Động vật trao đổi thông tin qua gì?', sourceUrl: 'https://learning2ne1.com/view/luyentap.php', options: ['Âm thanh, mùi hương (hóa học) và cử chỉ.', 'Khác'] };
+  const dropMissingRes = Q.splitBanks({}, Q.rawBankFrom({}, [legMissing, idA, idB]));
+  assert.equal(dropMissingRes.all.length, 2);
+  assert.ok(dropMissingRes.all.every(q => Q.hasStructure(q)));
+
+  const legAnswered = { type: 'multiplechoice', question: 'Động vật trao đổi thông tin qua gì?', answer: 'Âm thanh | Khác khác', answerStatus: 'verified' };
+  const idAAns = { ...idA, answer: 'Âm thanh', answerStatus: 'verified' };
+  const idBAns = { ...idB, answer: 'Âm thanh, mùi hương (hóa học) và cử chỉ.', answerStatus: 'verified' };
+  const dropAnsweredRes = Q.splitBanks(Q.bankFrom({}, [legAnswered, idAAns, idBAns]), {});
+  assert.equal(dropAnsweredRes.all.length, 2);
+  assert.ok(dropAnsweredRes.all.every(q => Q.hasStructure(q)));
+
+  // Keep legacy if it holds a unique verified answer while ID twins have no answer yet
+  const keptUniqueAns = Q.splitBanks(Q.bankFrom({}, [legAnswered]), Q.rawBankFrom({}, [idA, idB]));
+  assert.equal(keptUniqueAns.all.length, 3);
 });

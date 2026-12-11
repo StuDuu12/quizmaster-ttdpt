@@ -360,8 +360,36 @@
     for (const legacy of records) {
       const tk = textKey(legacy);
       if (!legacy.questionId) {
-        const target = pickUniqueTarget(legacy, withId.get(tk));
+        const candidates = withId.get(tk);
+        const target = pickUniqueTarget(legacy, candidates);
         if (!target) {
+          if (!hasStructure(legacy) && candidates?.length) {
+            // Nếu mọi questionId trùng nội dung đều đã có đầy đủ cấu trúc (options/colA-colB/steps)
+            // và bản cũ thiếu ID không chứa đáp án độc nhất bị thất lạc -> gộp/loại bỏ bản cũ trùng lặp.
+            const byId = new Map();
+            for (const c of candidates) {
+              const cid = String(c.questionId || '');
+              if (!cid) continue;
+              (byId.get(cid) || byId.set(cid, []).get(cid)).push(c);
+            }
+            const idGroups = [...byId.values()];
+            const allIdsStructured = idGroups.length > 0 && idGroups.every(grp => grp.some(hasStructure));
+            const noUniqueAnswerLost = answerState(legacy) === 'missing'
+              || idGroups.every(grp => grp.some(c => answerState(c) !== 'missing'));
+            if (allIdsStructured && noUniqueAnswerLost) {
+              const legKey = keyOf(legacy);
+              for (const grp of idGroups) {
+                for (const c of grp) {
+                  if (hasStructure(c)) {
+                    c.mergedKeys = c.mergedKeys || [];
+                    if (!c.mergedKeys.includes(legKey)) c.mergedKeys.push(legKey);
+                  }
+                }
+              }
+              drop.add(legacy);
+              continue;
+            }
+          }
           // Không có bản ID duy nhất để gộp hẳn, nhưng nếu có bản đầy đủ khớp cấu trúc duy nhất thì mượn cột/lựa chọn
           if (!hasStructure(legacy)) {
             const donor = pickUniqueTarget(legacy, (structuredByText.get(tk) || []).filter(c => c !== legacy));

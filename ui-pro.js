@@ -6420,6 +6420,9 @@
 
   /* --- In-App What's New Changelog Modal --- */
   const CHANGELOG_ENTRIES = {
+    '3.4.10': [
+      { group: 'Loại bỏ hoàn toàn 2 thẻ cũ bị kẹt mục Thiếu cột / lựa chọn', items: ['Nâng cấp absorbLegacy trong quiz-core.js để tự động gộp và ẩn các bản sao cũ không có ID và thiếu lựa chọn khi toàn bộ các mã câu hỏi thật trùng nội dung (như #8828/#8886 và #8829/#8887) đều đã thu thập đủ lựa chọn mà không làm mất đáp án riêng nào', 'Xóa sạch 2 cảnh báo ảo ở mục Thiếu cột / lựa chọn và nút Quét bù câu thiếu trên cả Kho câu hỏi lẫn trang learning2ne1.com'] }
+    ],
     '3.4.9': [
       { group: 'Bật và giữ ổn định chế độ Cào liên tục qua mọi chu kỳ', items: ['Tự động nâng cấp cấu hình quét cũ để bật sẵn ô Cào liên tục (prefsVersion 2) thay vì bị kẹt tắt và tự dừng ngay sau chu kỳ đầu 3 lượt', 'Tự động lưu và áp dụng ngay mỗi khi bật/tắt Cào liên tục, Tự động tiếp tục, Tự căn theo giờ đề mới, Giãn cách hoặc Nghỉ dự phòng mà không cần bấm thêm nút Áp dụng', 'Khi Cào liên tục đang bật, thanh quét tiếp tục xoay vòng qua các chu kỳ để quét bổ sung câu thiếu/đề đổi cho tới khi người dùng chủ động bấm Dừng thay vì tự ngắt ở 1 chu kỳ'] }
     ],
@@ -6501,10 +6504,10 @@
 
   let activeChangelog = null;
 
-  function openChangelogModal(version = '3.4.9', opts = {}) {
+  function openChangelogModal(version = '3.4.10', opts = {}) {
     if (!hasDom()) return null;
     if (activeChangelog) activeChangelog.close();
-    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.9'];
+    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.10'];
 
     const backdrop = document.createElement('div');
     backdrop.className = 'qm-modal-backdrop';
