@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "QuizMaster - Trợ lý Trích xuất & Luyện tập Tự động",
-  "version": "3.4.12",
+  "version": "3.4.13",
   "description": "Tự động trích xuất ngân hàng câu hỏi & đáp án đúng từ trang kết quả, đối chiếu và tự động điền/gợi ý đáp án khi luyện tập thi.",
   "permissions": [
     "storage",
@@ -13,7 +13,6 @@
     "notifications"
   ],
   "host_permissions": [
-    "*://test.learning2ne1.com/*",
     "*://learning2ne1.com/*",
     "*://*.learning2ne1.com/*",
     "https://api.anthropic.com/*",
@@ -49,7 +48,6 @@
   "content_scripts": [
     {
       "matches": [
-        "*://test.learning2ne1.com/view/*",
         "*://learning2ne1.com/view/*",
         "*://*.learning2ne1.com/view/*"
       ],

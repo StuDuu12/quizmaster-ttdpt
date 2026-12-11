@@ -101,12 +101,12 @@
     return { total: filtered.length, matches: slice };
   }
 
-  function computeHealthStates({ activeTabUrl = "", scanMain = null, scanTest = null, courses = null, syncSettings = null, syncState = null, aiSettings = null } = {}) {
+  function computeHealthStates({ activeTabUrl = "", scanMain = null, courses = null, syncSettings = null, syncState = null, aiSettings = null } = {}) {
     // 1. Phiên LMS
     let lms = { state: "idle", detail: "Chưa mở trang learning2ne1.com" };
     const isLmsTab = /^https?:\/\/(?:[a-z0-9-]+\.)?learning2ne1\.com\//i.test(activeTabUrl);
     const isLoginTab = isLmsTab && /\/dangnhap(?:\.|\/|$)/i.test(activeTabUrl);
-    const expiredCheckpoint = [scanMain, scanTest].some(s => s && (s.sessionExpired || /hết hạn|đăng nhập lại/i.test(String(s.lastError || ""))));
+    const expiredCheckpoint = !!(scanMain && (scanMain.sessionExpired || /hết hạn|đăng nhập lại/i.test(String(scanMain.lastError || ""))));
     if (isLoginTab || expiredCheckpoint) {
       lms = { state: "err", detail: "Phiên đăng nhập đã hết hạn, cần đăng nhập lại" };
     } else if (isLmsTab) {
@@ -216,7 +216,6 @@
       SYNC_SETTINGS_KEY,
       SYNC_STATE_KEY,
       "quizmaster_scan_learning2ne1.com",
-      "quizmaster_scan_test.learning2ne1.com",
       COURSES_KEY
     ];
     const stored = await chrome.storage.local.get(keys);
@@ -410,7 +409,6 @@
       SYNC_SETTINGS_KEY,
       SYNC_STATE_KEY,
       "quizmaster_scan_learning2ne1.com",
-      "quizmaster_scan_test.learning2ne1.com",
       COURSES_KEY
     ]);
     let activeTabUrl = "";
@@ -421,7 +419,6 @@
     const states = computeHealthStates({
       activeTabUrl,
       scanMain: stored["quizmaster_scan_learning2ne1.com"],
-      scanTest: stored["quizmaster_scan_test.learning2ne1.com"],
       courses: stored[COURSES_KEY],
       syncSettings: stored[SYNC_SETTINGS_KEY],
       syncState: stored[SYNC_STATE_KEY],
@@ -595,7 +592,7 @@
         renderQuickLookup(document.getElementById("popup-search")?.value || "");
       }
       if (changes[COURSES_KEY]) loadAndRenderCourses().catch(() => {});
-      if (changes[AI_SETTINGS_KEY] || changes[SYNC_SETTINGS_KEY] || changes[SYNC_STATE_KEY] || changes["quizmaster_scan_learning2ne1.com"] || changes["quizmaster_scan_test.learning2ne1.com"]) {
+      if (changes[AI_SETTINGS_KEY] || changes[SYNC_SETTINGS_KEY] || changes[SYNC_STATE_KEY] || changes["quizmaster_scan_learning2ne1.com"]) {
         renderHealthStrip().catch(() => {});
       }
     });

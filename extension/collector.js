@@ -897,12 +897,11 @@
       if (!navigator.locks) { show('Trình duyệt chưa hỗ trợ khóa phiên quét. Hãy dùng Chrome hoặc Edge mới.'); return; }
       running = true; stopped = false; state = null;
       let scheduleAutoRetryMs = 0;
-      const start = document.getElementById('qm-btn-autofarm');
       const stop = document.getElementById('qm-stop-scan');
       const resumeButton = document.getElementById('qm-resume-scan');
       const rawStart = document.getElementById('qm-start-raw');
       const backfillBtn = document.getElementById('qm-backfill-missing');
-      start.disabled = true; rawStart.disabled = true; resumeButton.disabled = true; if (backfillBtn) backfillBtn.disabled = true; stop.disabled = false;
+      rawStart.disabled = true; resumeButton.disabled = true; if (backfillBtn) backfillBtn.disabled = true; stop.disabled = false;
       try {
         await navigator.locks.request('quizmaster-test-scan', { ifAvailable: true }, async lock => {
           if (!lock) throw new Error('Một tab khác đang quét trang test. Hãy dừng phiên đó trước.');
@@ -1214,7 +1213,7 @@
           try { await runtimeMessage({ type: 'quizmaster_scan_release', token: scanToken }, Math.min(operationTimeout, 3000)); } catch {}
           scanToken = null;
         }
-        running = false; finishingRound = false; start.disabled = location.hostname === 'learning2ne1.com'; rawStart.disabled = false; if (backfillBtn) backfillBtn.disabled = false; stop.disabled = !scheduleAutoRetryMs;
+        running = false; finishingRound = false; rawStart.disabled = false; if (backfillBtn) backfillBtn.disabled = false; stop.disabled = !scheduleAutoRetryMs;
         refreshBackfillButton().catch(() => {});
         resumeButton.disabled = !(state?.schema === 2 || (await readCheckpoint().catch(() => null))?.schema === 2);
         if (scheduleAutoRetryMs && !stopped) {
@@ -1278,7 +1277,7 @@
             <label>Lượt/chủ đề <input id="qm-round-limit" type="number" value="100" min="1" max="1000"></label>
             <label>Dừng sau lượt trùng <input id="qm-stale-limit" type="number" value="25" min="1" max="1000"></label>
           </div>
-          <div class="qm-scan-settings"><button id="qm-rescan-page" type="button">Đọc lại trang này</button><button id="qm-btn-autofarm" type="button" title="Tạo và nộp bài trên trang test">Quét có nộp bài (trang test)</button></div>
+          <div class="qm-scan-settings"><button id="qm-rescan-page" type="button">Đọc lại trang này</button></div>
           <fieldset class="qm-ai"><legend>AI trả lời câu mới khi quét</legend>
             <div class="qm-scan-settings"><label>Dùng <select id="qm-ai-provider"></select></label><label>Effort <select id="qm-ai-effort"></select></label><label><input id="qm-ai-auto" type="checkbox"> Bật</label><span id="qm-ai-note"></span></div>
             <div class="qm-scan-settings"><label>Key Claude <input id="qm-ai-key" type="text" class="qm-secret" autocomplete="off" data-lpignore="true" spellcheck="false" placeholder="sk-ant-api03-…"></label><label>Model <select id="qm-ai-model"></select></label></div>
@@ -1314,10 +1313,6 @@
         seed = /chude_\d+|luyentap/.test(location.pathname) ? location.href : courseLink?.href || '';
       }
       document.getElementById('qm-practice-url').value = seed;
-      document.getElementById('qm-btn-autofarm').addEventListener('click', () => {
-        if (/(^|\.)learning2ne1\.com$/i.test(location.hostname) && !confirm('CẢNH BÁO: test.learning2ne1.com dùng chung cơ sở dữ liệu với trang chính. Chế độ "Quét có nộp bài" gửi bài trống (0 điểm) sẽ làm giảm tỷ lệ đạt 80% và dễ chạm khóa 12 tiếng.\n\nKhuyên dùng nút "Quét" màu xanh (chỉ đọc đề nháp, KHÔNG nộp bài, bảo toàn 100% mốc 80%).\n\nBạn vẫn muốn chạy nộp bài?')) return;
-        run(false);
-      });
       document.getElementById('qm-start-raw').addEventListener('click', () => run(false, true));
       document.getElementById('qm-backfill-missing')?.addEventListener('click', () => run(false, true, { backfillOnly: true }));
       document.getElementById('qm-resume-scan').addEventListener('click', () => run(true));
@@ -1387,11 +1382,7 @@
       renderDiagnostics();
       document.getElementById('qm-resume-scan').disabled = saved?.schema !== 2 || saved.origin !== location.origin;
       if (location.hostname === 'learning2ne1.com') {
-        document.getElementById('qm-btn-autofarm').disabled = true;
         document.getElementById('qm-resume-scan').disabled = !(saved?.origin === location.origin && saved?.settings?.rawOnly);
-        const link = document.createElement('a'); const url = new URL(location.href); url.hostname = 'test.learning2ne1.com';
-        link.href = url.href; link.target = '_blank'; link.rel = 'noopener'; link.textContent = 'Trang test';
-        const farm = document.getElementById('qm-btn-autofarm'); farm.hidden = true; farm.after(link);
       }
       document.getElementById('qm-stop-scan').addEventListener('click', async () => {
         clearAutoResumeTimer();
@@ -1408,27 +1399,17 @@
         }
         show(finishingRound ? 'Đang hoàn tất và lưu lượt nộp hiện tại; sẽ dừng ngay sau đó…' : 'Đã yêu cầu dừng; đang hủy yêu cầu đọc hoặc kết thúc thời gian chờ…');
       });
-      // Tự động tiếp tục không cần bấm trên trang learning2ne1 khi mở lại trang / F5 / mở từ nút Quét bù (#backfill) hoặc Trang test (#qm-test-scan)
-      const isTestHost = location.hostname === 'test.learning2ne1.com';
-      const wantsTestScan = isTestHost && location.hash === '#qm-test-scan';
-      const wantsTestAutofarm = isTestHost && location.hash === '#qm-test-autofarm';
+      // Tự động tiếp tục không cần bấm trên trang learning2ne1 khi mở lại trang / F5 / mở từ nút Quét bù (#backfill)
       const wantsBackfill = location.hash === '#backfill' && missingCountAtInit > 0;
       const autoResumeEnabled = document.getElementById('qm-auto-resume')?.checked !== false;
-      const shouldAutoContinue = isLiveLearningHost() && (wantsTestScan || wantsBackfill || (autoResumeEnabled && !savedPreview?.userStopped && !savedPreview?.sessionExpired && savedPreview?.status !== 'cycle_complete' && (
+      const shouldAutoContinue = isLiveLearningHost() && (wantsBackfill || (autoResumeEnabled && !savedPreview?.userStopped && !savedPreview?.sessionExpired && savedPreview?.status !== 'cycle_complete' && (
         (savedPreview?.schema === 2 && savedPreview?.settings?.rawOnly && savedPreview?.status !== 'stopped') ||
         (!savedPreview && /chude_\d+|luyen_tap_learning_bit/i.test(location.pathname))
       )));
-      if (wantsTestAutofarm) {
-        const det = document.querySelector('#qm-collector-banner details');
-        if (det) det.open = true;
-        const farmBtn = document.getElementById('qm-btn-autofarm');
-        if (farmBtn) { farmBtn.focus?.(); }
-        show('Sẵn sàng cào đáp án trên Trang test - bấm "Quét có nộp bài (trang test)" để bắt đầu.');
-      }
       if (shouldAutoContinue) {
-        const hasCheckpoint = !wantsBackfill && !wantsTestScan && !!(savedPreview?.schema === 2 && savedPreview?.settings?.rawOnly);
+        const hasCheckpoint = !wantsBackfill && !!(savedPreview?.schema === 2 && savedPreview?.settings?.rawOnly);
         document.getElementById('qm-stop-scan').disabled = false;
-        show(wantsTestScan ? 'Tự động bắt đầu cào đề Trang test (chỉ đọc, an toàn)...' : wantsBackfill ? `Bắt đầu quét bù ${missingCountAtInit} câu thiếu cột/lựa chọn qua các chủ đề...` : hasCheckpoint ? 'Tự động tiếp tục phiên quét đã lưu...' : 'Tự động bắt đầu quét không cần bấm...');
+        show(wantsBackfill ? `Bắt đầu quét bù ${missingCountAtInit} câu thiếu cột/lựa chọn qua các chủ đề...` : hasCheckpoint ? 'Tự động tiếp tục phiên quét đã lưu...' : 'Tự động bắt đầu quét không cần bấm...');
         clearAutoResumeTimer();
         autoResumeTimer = setTimeout(() => {
           autoResumeTimer = null;
@@ -1444,7 +1425,7 @@
         }
       });
       document.getElementById('qm-rescan-page').addEventListener('click', async () => { const raw = await saveRaw(capture(document)); const r = await collect(document, rich); show(`Kho gốc ${raw.total} câu · Đã đọc lại ${r.scanned} câu · +${r.added} mới · Tổng ${Object.keys(getBank()).length}`); });
-      document.getElementById('qm-btn-openpractice').addEventListener('click', () => window.open(chrome.runtime.getURL('practice.html') + (isTestHost ? '#testsite' : (state?.settings?.rawOnly || location.hostname === 'learning2ne1.com' ? '#raw' : '')), '_blank'));
+      document.getElementById('qm-btn-openpractice').addEventListener('click', () => window.open(chrome.runtime.getURL('practice.html') + (state?.settings?.rawOnly || location.hostname === 'learning2ne1.com' ? '#raw' : ''), '_blank'));
       // Some result tables are inserted after document_idle.
       let timer;
       new MutationObserver(mutations => {

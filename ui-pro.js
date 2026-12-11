@@ -6420,6 +6420,9 @@
 
   /* --- In-App What's New Changelog Modal --- */
   const CHANGELOG_ENTRIES = {
+    '3.4.13': [
+      { group: 'Go bo hoan toan cac chuc nang cua Trang test da ngung hoat dong', items: ['Xoa tab Trang test, cac nut cao Trang test (Quet co nop bai trang test, lien ket test.learning2ne1.com) va tuy chon Trang test trong Chay 3 Topic', 'Giu tinh nang loc cach ly khoa site:test.learning2ne1.com va bo muc Da xoa de Kho cau hoi sach se hoan toan', 'Don sach dong bo test pullTest/pushTestRows va quyen host_permissions test.learning2ne1.com khoi Extension'] }
+    ],
     '3.4.12': [
       { group: 'Tach rieng trang cao Trang test day du Chot / Sua / Xoa va bo muc Da xoa o Kho', items: ['Go bo muc loc Da xoa (331 cau test cu) khoi thanh ben Kho cau hoi va cach ly hoan toan cau test.learning2ne1.com khoi Kho chinh', 'Nang cap tab Trang test thanh trinh cao va quan ly cau hoi doc lap giong het Kho cau hoi: cao de an toan, cao nop bai lay dap an, chon/sua dap an, Chot / Bo chot, Sua noi dung cau, + Them cau, Xoa cau (co Hoan tac) va thao tac hang loat', 'Dong bo hai chieu du lieu Trang test voi nhom rieng -test tren Supabase va chong ghi de nham khi Extension dong bo'] }
     ],
@@ -6510,10 +6513,10 @@
 
   let activeChangelog = null;
 
-  function openChangelogModal(version = '3.4.12', opts = {}) {
+  function openChangelogModal(version = '3.4.13', opts = {}) {
     if (!hasDom()) return null;
     if (activeChangelog) activeChangelog.close();
-    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.12'];
+    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.13'];
 
     const backdrop = document.createElement('div');
     backdrop.className = 'qm-modal-backdrop';
