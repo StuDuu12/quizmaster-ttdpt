@@ -33,6 +33,7 @@
         <button class="mode-btn" id="btn-mode-raw" data-mode="raw">Kho câu hỏi<span class="mode-count" id="header-raw-count">0</span></button>
         <button class="mode-btn" id="btn-mode-runner" data-mode="runner" title="Trình chạy luyện tập 3 topic liên tục & giám sát 3 màn hình live">Chạy 3 Topic<span class="mode-count" id="header-runner-badge">0/3</span></button>
         <button class="mode-btn" id="btn-mode-docs" data-mode="docs">Giáo trình<span class="mode-count" id="header-docs-count">0</span></button>
+        <button class="mode-btn" id="btn-mode-testsite" data-mode="testsite" title="Câu quét từ Trang test (test.learning2ne1.com), lưu riêng, không lẫn vào Kho thật">Trang test<span class="mode-count" id="header-testsite-count">0</span></button>
         <button class="mode-btn active" id="btn-mode-practice" data-mode="practice">Luyện tập</button>
         <button class="mode-btn" id="btn-mode-exam" data-mode="exam">Thi thử</button>
       </div>
@@ -940,6 +941,31 @@
           </div>
         </div>
       </div>
+    </section>
+
+    <!-- View 6: Trang test (câu quét từ test.learning2ne1.com, lưu ở nhóm riêng "-test") -->
+    <section id="testsite-section" class="bank-section kho hidden" aria-label="Câu hỏi của Trang test">
+      <div class="bank-head">
+        <h2 id="testsite-title">Trang test</h2>
+        <p class="muted" id="testsite-note">Câu quét từ test.learning2ne1.com, lưu ở nhóm riêng, không lẫn vào Kho thật.</p>
+      </div>
+      <div class="bank-toolbar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0">
+        <input type="search" id="testsite-search" class="filter-select" placeholder="Tìm trong Trang test..." aria-label="Tìm trong Trang test" style="min-width:220px;flex:1">
+        <select id="testsite-type" class="filter-select" aria-label="Dạng câu hỏi">
+          <option value="">Tất cả dạng</option>
+          <option value="multiplechoice">Trắc nghiệm</option>
+          <option value="fill">Điền từ</option>
+          <option value="match">Nối cột</option>
+          <option value="sequences">Sắp xếp</option>
+        </select>
+        <select id="testsite-status" class="filter-select" aria-label="Trạng thái đáp án">
+          <option value="">Mọi trạng thái</option>
+          <option value="has">Đã có đáp án</option>
+          <option value="none">Chưa có đáp án</option>
+        </select>
+        <button type="button" id="testsite-reload" class="btn btn-outline">Tải lại</button>
+      </div>
+      <div id="testsite-list" class="kho-list" aria-live="polite"></div>
     </section>
 
     <!-- View 5: 3-Topic Practice Runner & 3-Screen Live Monitor -->

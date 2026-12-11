@@ -620,3 +620,13 @@ test('a test row already sitting in the real group is ignored on pull', async ()
   assert.equal(r.newQuestions, 0);
   assert.deepEqual(B.db.raw, {});
 });
+
+test('pullTest reads only the "-test" group, for the Trang test tab', async () => {
+  const srv = fakeServer(), A = client({ raw: Q.rawBankFrom({}, [mcq('1'), tq('9'), tq('8')]) });
+  await S.run(cfg(), A, srv);
+  const r = await S.pullTest(cfg(), srv);
+  assert.equal(r.group, 'nhom-ca-lop-01-test');
+  assert.deepEqual(r.rows.map(x => x.key).sort(), [Q.keyOf(tq('8')), Q.keyOf(tq('9'))].sort());
+  assert.deepEqual((await S.pullTest(cfg('nhom-ca-lop-01-test'), srv)).rows.length, 2);   // nhập thẳng mã "-test" cũng xem được
+  assert.deepEqual(await S.pullTest({ ...cfg(), enabled: false }, srv), { group: '', rows: [] });
+});

@@ -205,6 +205,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const bankSection = document.getElementById("bank-section");
   const docsSection = document.getElementById("docs-section");
   const runnerSection = document.getElementById("runner-section");
+  const testSiteSection = document.getElementById("testsite-section");
   // Ô tìm kiếm dính ngay dưới header (header cao hơn khi xuống dòng).
   new ResizeObserver(([e]) => document.documentElement.style.setProperty("--qm-sticky-top", e.target.offsetHeight + "px")).observe(document.querySelector(".app-header"));
 
@@ -1683,6 +1684,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById('btn-mode-runner')?.addEventListener('click', () => setMode('runner'));
     document.getElementById('kho-open-runner')?.addEventListener('click', () => setMode('runner'));
     document.getElementById('btn-mode-docs')?.addEventListener('click', () => setMode('docs'));
+    document.getElementById('btn-mode-testsite')?.addEventListener('click', () => setMode('testsite'));
+    ['testsite-search', 'testsite-type', 'testsite-status'].forEach(id => document.getElementById(id)?.addEventListener(id === 'testsite-search' ? 'input' : 'change', renderTestSite));
+    document.getElementById('testsite-reload')?.addEventListener('click', () => loadTestSite(true));
     document.getElementById('bank-refresh').addEventListener('click', async () => { await initData(); renderBankExplorer(); });
     document.getElementById("btn-export-bank").addEventListener("click", exportBank);
     const importInput = document.getElementById("bank-file-input");
@@ -1825,6 +1829,63 @@ document.addEventListener("DOMContentLoaded", async () => {
     modePillHandle?.update?.();
   }
 
+  // ---- Tab "Trang test": câu quét từ test.learning2ne1.com, lưu ở nhóm riêng "<mã nhóm>-test" (chỉ đọc) ----
+  let testSiteData = { loaded: false, loading: false, error: '', group: '', rows: [] };
+  async function loadTestSite(force) {
+    if (testSiteData.loading || (testSiteData.loaded && !force)) return renderTestSite();
+    const cfg = syncApi?.read?.();
+    if (!window.QuizSync?.pullTest || !cfg || QuizSync.validate(cfg)) {
+      testSiteData = { loaded: false, loading: false, error: 'Chưa bật đồng bộ nhóm (nhập mã nhóm ở mục Nhóm) nên chưa tải được câu của Trang test.', group: '', rows: [] };
+      return renderTestSite();
+    }
+    testSiteData.loading = true; testSiteData.error = ''; renderTestSite();
+    try {
+      const r = await QuizSync.pullTest(cfg, (u, o) => fetch(u, o));
+      testSiteData = { loaded: true, loading: false, error: '', group: r.group, rows: r.rows };
+    } catch (e) {
+      testSiteData = { loaded: false, loading: false, error: 'Không tải được Trang test: ' + (e?.message || e), group: '', rows: [] };
+    }
+    renderTestSite();
+  }
+  function testSiteAnswerHtml(row) {
+    const q = row.q || {};
+    const v = row.a?.value || row.s || null;
+    if (!v) return '<em>Chưa có đáp án</em>';
+    if (Array.isArray(v.choices)) return v.choices.map(escapeHtml).join('<br>');
+    if (Array.isArray(v.blanks)) return v.blanks.map(escapeHtml).join(' | ');
+    if (Array.isArray(v.order)) return '<ol>' + v.order.map(x => `<li>${escapeHtml(x)}</li>`).join('') + '</ol>';
+    if (Array.isArray(v.pairs)) {
+      const A = new Map((q.matchData?.colA || []).map(x => [x.key, x.text])), B = new Map((q.matchData?.colB || []).map(x => [x.key, x.text]));
+      return v.pairs.map(p => `${escapeHtml(A.get(p.a) ?? p.a)} → ${escapeHtml(B.get(p.b) ?? p.b)}`).join('<br>');
+    }
+    return escapeHtml(JSON.stringify(v));
+  }
+  function renderTestSite() {
+    const list = document.getElementById('testsite-list'); if (!list) return;
+    const note = document.getElementById('testsite-note'), count = document.getElementById('header-testsite-count');
+    const d = testSiteData;
+    if (count) count.textContent = d.rows.length;
+    if (d.loading) { list.innerHTML = '<p class="muted">Đang tải câu của Trang test...</p>'; return; }
+    if (d.error) { list.innerHTML = `<p class="muted">${escapeHtml(d.error)}</p>`; return; }
+    if (note) note.textContent = `Câu quét từ test.learning2ne1.com, lưu ở nhóm riêng "${d.group}", không lẫn vào Kho thật. Tổng ${d.rows.length} câu.`;
+    const text = (document.getElementById('testsite-search')?.value || '').trim().toLowerCase();
+    const type = document.getElementById('testsite-type')?.value || '', status = document.getElementById('testsite-status')?.value || '';
+    const rows = d.rows.filter(r => {
+      const q = r.q || {}, has = !!(r.a?.value || r.s);
+      if (type && q.type !== type) return false;
+      if (status === 'has' && !has) return false;
+      if (status === 'none' && has) return false;
+      return !text || String(q.question || '').toLowerCase().includes(text);
+    });
+    if (!rows.length) { list.innerHTML = '<p class="muted">Không có câu nào khớp.</p>'; return; }
+    const typeName = { multiplechoice: 'Trắc nghiệm', fill: 'Điền từ', match: 'Nối cột', sequences: 'Sắp xếp' };
+    list.innerHTML = rows.slice(0, 300).map((r, i) => {
+      const q = r.q || {}, opts = Array.isArray(q.options) && q.options.length ? '<ul>' + q.options.map(o => `<li>${escapeHtml(typeof o === 'object' ? o.text : o)}</li>`).join('') + '</ul>' : '';
+      return `<article class="bank-card bank-record kho-card"><header><span class="kho-pill">${escapeHtml(typeName[q.type] || q.type || '')}</span> <b>#${i + 1}</b></header>
+        <p>${escapeHtml(q.question || '')}</p>${opts}<div class="kho-answer"><b>Đáp án:</b> ${testSiteAnswerHtml(r)}</div></article>`;
+    }).join('') + (rows.length > 300 ? `<p class="muted">Đang hiện 300/${rows.length} câu, dùng ô tìm kiếm để thu hẹp.</p>` : '');
+  }
+
   function setMode(mode) {
     if (mode !== 'docs' && labPacketAnimating) labPausePacketAnimation();
     if (mode !== 'raw' && mode !== 'bank' && quickFinder?.isOpen?.()) quickFinder.close({ clearQuery: false });
@@ -1834,6 +1895,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (mode === "docs") {
       switchView("docs");
       renderSyllabusView();
+    } else if (mode === "testsite") {
+      switchView("testsite");
+      loadTestSite(false);
     } else if (mode === "runner") {
       switchView("runner");
       if (!extStore && !runnerBridgeReady) pingExtensionBridge();
@@ -1881,14 +1945,15 @@ document.addEventListener("DOMContentLoaded", async () => {
       document.body.classList.remove('is-zen-exam');
       STUDY?.tts?.stop?.();
     }
-    document.body.dataset.view = (viewName === "docs" || viewName === "runner") ? "bank" : viewName;
+    document.body.dataset.view = (viewName === "docs" || viewName === "runner" || viewName === "testsite") ? "bank" : viewName;
     quizSection.classList.toggle("hidden", viewName !== "quiz");
     resultsSection.classList.toggle("hidden", viewName !== "results");
     bankSection.classList.toggle("hidden", viewName !== "bank");
     docsSection?.classList.toggle("hidden", viewName !== "docs");
     runnerSection?.classList.toggle("hidden", viewName !== "runner");
+    testSiteSection?.classList.toggle("hidden", viewName !== "testsite");
 
-    if (viewName === "bank" || viewName === "docs" || viewName === "runner") {
+    if (viewName === "bank" || viewName === "docs" || viewName === "runner" || viewName === "testsite") {
       if (timerInterval) {
         clearInterval(timerInterval);
         timerInterval = null;

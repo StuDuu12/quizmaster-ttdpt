@@ -197,6 +197,14 @@
     return rows;
   }
 
+  // Đọc (chỉ đọc) toàn bộ câu của Trang test từ nhóm riêng "<mã nhóm>-test", để tab "Trang test" hiển thị.
+  async function pullTest(s, f = root.fetch.bind(root)) {
+    const group = isTestGroup(s?.group) ? s.group : testGroupOf(s?.group);
+    if (!group || validate(s)) return { group: '', rows: [] };
+    const rows = (await pull({ ...s, group }, null, f)).filter(r => isTestKey(r.key));
+    return { group, rows };
+  }
+
   async function push(s, rows, f) {
     const groups = new Map();
     for (const r of rows) {
@@ -1165,6 +1173,6 @@ end $$;
 grant execute on function public.kho_register_totp(text) to anon;
 grant execute on function public.kho_redeem_totp(text) to anon;`;
 
-  root.QuizSync = { SETTINGS_KEY, STATE_KEY, DELETED_KEY, META_KEY, GROUP_RE, TOTP_RE, TOTP_STEP_SEC, REALTIME_HEARTBEAT_MS, generateTotp, otpauthUri, publishInvite, redeemInvite, mergeAnswer, mergeMeta, nextDraft, nextDeleted, validate, canEdit, createReadOnlyShareUrl, parseShareParams, exportDeltaPatch, applyDeltaPatch, run, check, rowOf, connectRealtime, healthCheck, SETUP_SQL };
+  root.QuizSync = { SETTINGS_KEY, STATE_KEY, DELETED_KEY, META_KEY, GROUP_RE, TOTP_RE, TOTP_STEP_SEC, REALTIME_HEARTBEAT_MS, generateTotp, otpauthUri, publishInvite, redeemInvite, mergeAnswer, mergeMeta, nextDraft, nextDeleted, validate, canEdit, pullTest, createReadOnlyShareUrl, parseShareParams, exportDeltaPatch, applyDeltaPatch, run, check, rowOf, connectRealtime, healthCheck, SETUP_SQL };
   if (typeof module !== 'undefined') module.exports = root.QuizSync;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
