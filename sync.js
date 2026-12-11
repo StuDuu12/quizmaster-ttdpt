@@ -748,12 +748,14 @@
     const baseDelayMs = Math.max(10, Number(opts.baseDelayMs ?? 1000));
     const maxDelayMs = Math.max(baseDelayMs, Number(opts.maxDelayMs ?? 30000));
     const maxAttempts = opts.maxAttempts ?? Infinity;
+    const maxInitialFailures = opts.maxInitialFailures ?? 2;
     const useJitter = opts.jitter !== false;
     const onStatus = typeof opts.onStatus === 'function' ? opts.onStatus : () => {};
 
     let ws = null;
     let closed = false;
     let connected = false;
+    let hasOpenedOnce = false;
     let status = 'connecting';
     let refCounter = 0;
     let attempts = 0;
@@ -819,7 +821,15 @@
     }
 
     function scheduleReconnect() {
-      if (closed || attempts >= maxAttempts || typeof setTimeoutImpl !== 'function') {
+      if (closed || typeof setTimeoutImpl !== 'function') {
+        setStatus('disconnected', { attempts });
+        return;
+      }
+      if (!hasOpenedOnce && attempts >= maxInitialFailures) {
+        setStatus('fallback', { attempts, reason: 'websocket_unavailable' });
+        return;
+      }
+      if (attempts >= maxAttempts) {
         setStatus('disconnected', { attempts });
         return;
       }
@@ -869,6 +879,7 @@
 
       socket.onopen = () => {
         if (closed || ws !== socket) return;
+        hasOpenedOnce = true;
         attempts = 0;
         setStatus('joining');
         sendPacket({
@@ -974,6 +985,7 @@
     function reconnect() {
       const prev = ws;
       closed = false;
+      hasOpenedOnce = false;
       attempts = 0;
       clearReconnect();
       stopHeartbeat();

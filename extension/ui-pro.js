@@ -6420,6 +6420,9 @@
 
   /* --- In-App What's New Changelog Modal --- */
   const CHANGELOG_ENTRIES = {
+    '3.4.17': [
+      { group: 'Tu dong go badge "Cau sai" khi chot dap an dung & chong spam loi WebSocket', items: ['Khi nguoi dung khac tim duoc dap an dung va bam Chot dap an (hoac sua dap an trong Kho), badge "Cau sai" tu dong bien mat ngay lap tuc; neu dap an do sau nay van bi he thong % chung minh sai thi tu dong bo chot va gan lai badge "Cau sai"', 'Khong chan chot nham tu trang thai proven_wrong cu da het hieu luc va cap nhat the tai cho khong can F5', 'Gioi han thu lai WebSocket Realtime ban dau (toi da 2 lan) roi chuyen em sang che do Dong bo 15s (HTTP) de khong bao loi WebSocket lien tuc trong Console'] }
+    ],
     '3.4.16': [
       { group: 'Xu ly thong minh trang khoa LMS & tranh vong lap "Khong doc duoc cau hoi"', items: ['Phan tich ro ly do khi trang luyentap.php tra ve 0 cau hoi (bi khoa 12 gio, het phien dang nhap hoac thong bao tu LMS) va doc an toan khong bao gio loi TypeError innerText tren phan tu null', 'Tu dong bo qua chu de dang bi khoa LMS de tiep tuc quet cac chu de con mo, hien thi nhan (khoa LMS) ngay tren thanh trang thai', 'Khi toan bo chu de deu bi he thong khoa, trinh quet dung gon voi ly do cu the thay vi quay vong tu dong thu lai moi 20 giay'] }
     ],
@@ -6522,10 +6525,10 @@
 
   let activeChangelog = null;
 
-  function openChangelogModal(version = '3.4.16', opts = {}) {
+  function openChangelogModal(version = '3.4.17', opts = {}) {
     if (!hasDom()) return null;
     if (activeChangelog) activeChangelog.close();
-    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.16'];
+    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.17'];
 
     const backdrop = document.createElement('div');
     backdrop.className = 'qm-modal-backdrop';

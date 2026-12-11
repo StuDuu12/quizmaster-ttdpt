@@ -43,8 +43,9 @@
     const conf = hasConf ? Number(ans.verify.confidence) : null;
     const disputed = !!(bankItem?.answerVariants?.length > 1) && !provenTrueMatch && ans.provenBy !== "math";
 
-    // Tier 4 (Red - Cần kiểm tra / Câu sai): 100% proven wrong gets explicit "Câu sai" badge; guesses/conflicts stay "Cần kiểm tra"
-    const isProvenWrong = !conflictedMatch && (verdict === "proven_wrong" || provenFalseMatch);
+    // Tier 4 (Red - Cần kiểm tra / Câu sai): 100% proven wrong gets explicit "Câu sai" badge;
+    // when another user locks a corrected answer, the badge clears unless system % deduction still proves it wrong.
+    const isProvenWrong = !conflictedMatch && (provenFalseMatch || (!ans.locked && verdict === "proven_wrong"));
     if (isProvenWrong) {
       return {
         tier: "red",

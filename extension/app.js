@@ -142,7 +142,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     let swReloaded = false;
     const reloadOnSwUpdate = ver => {
       if (swReloaded) return;
-      const tag = String(ver || 'v3.4.16');
+      const tag = String(ver || 'v3.4.17');
       try {
         if (sessionStorage.getItem('qm_sw_reloaded') === tag) return;
         sessionStorage.setItem('qm_sw_reloaded', tag);
@@ -151,7 +151,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       location.reload();
     };
     navigator.serviceWorker.addEventListener?.('controllerchange', () => {
-      if (hadController) reloadOnSwUpdate('v3.4.16');
+      if (hadController) reloadOnSwUpdate('v3.4.17');
     });
     navigator.serviceWorker.addEventListener?.('message', ev => {
       if (ev.data?.type === 'QUIZMASTER_SW_UPDATED') reloadOnSwUpdate(ev.data.version);
@@ -2079,8 +2079,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   function isProvenWrong(q) {
     const d = khoAnswer(q);
     if (!d || d.deleted || !d.value) return false;
-    if (d.verify?.verdict === 'proven_wrong') return true;
-    return Boolean(findWrongProof(q, d.value, d));
+    const wp = findWrongProof(q, d.value, d);
+    if (wp?.kind === 'proven_false') return true;
+    if (d.locked) return false;
+    return d.verify?.verdict === 'proven_wrong';
   }
   function isDisputed(q) {
     const key = Q.keyOf(q), d = khoAnswer(q);
@@ -2510,7 +2512,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         const val = isCompact ? cur?.value : readEditor(ed);
         if (!val) { templateNote('Câu này chưa có đáp án để chốt. Hãy bấm AI hoặc mở dạng thẻ để nhập.'); return; }
         const wrongProof = findWrongProof(q, val, cur);
-        if (wrongProof) {
+        if (wrongProof && wrongProof.kind !== 'stale_proven_wrong') {
           templateNote(`Không thể chốt: đáp án này đã bị chứng minh Sai (${wrongProof.reason}). Hãy đổi sang đáp án khác rồi mới chốt.`);
           return;
         }
@@ -2828,14 +2830,22 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
       });
     }
+    const wasWrong = q ? isProvenWrong(q) : false;
+    const wasDisputed = q ? isDisputed(q) : false;
     storeDraft(key, { value: val, by: 'user', locked: false, model: old?.model, effort: old?.effort, at: new Date().toISOString() }, false);
     const status = ed.querySelector('.ai-status');
     if (status) status.textContent = 'Bạn sửa · Vừa xong';
     const cardEl = ed.closest('.kho-card');
     if (cardEl && q) {
+      const nowWrong = isProvenWrong(q);
+      const nowDisputed = isDisputed(q);
+      if (wasWrong !== nowWrong || wasDisputed !== nowDisputed) {
+        patchSingleCard(key);
+        return;
+      }
       const st = khoState(q);
       const stPill = cardEl.querySelector('.kho-state');
-      if (stPill && !isDisputed(q)) {
+      if (stPill && !nowDisputed) {
         stPill.textContent = st === 'draft' ? 'Đáp án tạm' : st === 'locked' ? 'ĐÃ CHỐT' : 'Chưa có đáp án';
         stPill.className = `kho-state kho-state-${st}${st === 'draft' ? ' is-draft-quiet' : st === 'locked' ? ' is-locked' : ''}`;
       }
@@ -3286,9 +3296,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     const wrongs = khoDeduction?.provenFalse?.[key] || [];
     const conflicts = khoDeduction?.conflicted?.[key] || [];
     const curSig = V && d?.value ? V.canonicalAnswer(q, d.value) : null;
-    const curHitWrong = !!(d?.verify?.verdict === 'proven_wrong'
-      || (curSig && wrongs.some(w => w?.sig === curSig))
-      || (curSig && conflicts.some(c => c?.sig === curSig)));
+    const curHitSystemWrong = !!(
+      (curSig && wrongs.some(w => w?.sig === curSig))
+      || (curSig && conflicts.some(c => c?.sig === curSig))
+    );
+    const curHitWrong = curHitSystemWrong || (!d?.locked && d?.verify?.verdict === 'proven_wrong');
     const susp = !d?.locked && khoDeduction?.suspicion?.[key];
 
     if (d?.provenBy === 'math' && !curHitWrong) {
@@ -3346,7 +3358,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         strips.push({ cls: 'is-err', summary: `Lỗi cấu trúc đáp án: ${structGuard.issues.join('; ')}` });
       }
     }
-    if (d?.verify) {
+    if (d?.verify && !(d.locked && d.verify.verdict === 'proven_wrong' && !curHitSystemWrong)) {
       const v = d.verify;
       const cls = v.verdict === 'agree' ? 'is-ok' : v.verdict === 'proven_wrong' || v.verdict === 'disagree' ? 'is-err' : 'is-warn';
       const head = v.verdict === 'proven_wrong' ? 'Chứng minh Sai từ điểm %'
@@ -5311,6 +5323,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (nextStatus === 'connected') setRtIndicator(true, 'Trực tiếp');
         else if (nextStatus === 'connecting' || nextStatus === 'joining') setRtIndicator(false, 'Đang nối...');
         else if (nextStatus === 'reconnecting') setRtIndicator(false, 'Đang nối lại...');
+        else if (nextStatus === 'fallback') setRtIndicator(false, 'Đồng bộ 15s (HTTP)');
         else if (nextStatus === 'closed') setRtIndicator(false, 'Tắt');
         else setRtIndicator(false, 'Ngoại tuyến');
       };
@@ -5329,6 +5342,10 @@ document.addEventListener("DOMContentLoaded", async () => {
           }, 250);
         }
       };
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setRtIndicator(false, 'Ngoại tuyến');
+        return;
+      }
       realtimeHandle = S.connectRealtime(c, onEvent, { onStatus });
       if (realtimeHandle?.status === 'unavailable' || realtimeHandle?.status === 'disabled') {
         setRtIndicator(false, realtimeHandle.status === 'unavailable' ? 'Không hỗ trợ WS' : 'Chờ cấu hình');
@@ -5643,7 +5660,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       for (const key of [...selected]) {
         const q = qMap.get(key), cur = q && khoAnswer(q);
         if (!cur?.value || cur.locked) continue;
-        if (findWrongProof(q, cur.value, cur)) { skippedWrong++; continue; }
+        const bulkWrong = findWrongProof(q, cur.value, cur);
+        if (bulkWrong && bulkWrong.kind !== 'stale_proven_wrong') { skippedWrong++; continue; }
         prevSnapshots.push({ key, prev: aiDrafts[key] ? structuredClone(aiDrafts[key]) : null });
         const base = stripVirtual(cur);
         if (base.verify && base.verify.verdict !== 'agree') delete base.verify;
@@ -6536,7 +6554,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
         if (cur.locked) return;
         const wrongProof = findWrongProof(q, cur.value, cur);
-        if (wrongProof) {
+        if (wrongProof && wrongProof.kind !== 'stale_proven_wrong') {
           templateNote(`Không thể chốt: đáp án này đã bị chứng minh Sai (${wrongProof.reason}). Hãy đổi đáp án trước.`);
           return;
         }
@@ -6595,7 +6613,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       { category: 'Công cụ', title: 'Xem Thống kê độ phủ, 417-Tile & Kế hoạch thi', subtitle: 'Độ phủ chủ đề, đồng thuận AI, bản đồ 417 câu', run: () => openAnalyticsDashboard() },
       { category: 'Công cụ', title: 'Kiểm tra sức khỏe & Sao lưu 5 mốc (SHA-256)', subtitle: 'Supabase, Telemetry, bộ nhớ ảnh, khôi phục nhanh', run: () => openHealthBackupModal() },
       { category: 'Công cụ', title: 'Mở Hướng dẫn nhanh 4 bước (Onboarding)', run: () => UI?.openOnboardingModal?.() },
-      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.16', run: () => UI?.openChangelogModal?.('3.4.16') },
+      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.17', run: () => UI?.openChangelogModal?.('3.4.17') },
       { category: 'Công cụ', title: 'Thu gọn / mở rộng thanh bộ lọc bên trái', shortcut: '[', run: () => UI?.display?.toggleSidebar?.() },
       { category: 'Công cụ', title: 'Đổi giao diện Sáng / Tối / Giấy ấm', subtitle: `Hiện tại: ${UI?.theme?.label?.() || 'Sáng'}`, run: () => UI?.theme?.cycle?.() },
       { category: 'Công cụ', title: 'Đổi mật độ thẻ: Thoáng / Gọn', subtitle: `Hiện tại: ${UI?.display?.get?.().density === 'compact' ? 'Gọn' : 'Thoáng'}`, run: () => UI?.display?.setDensity?.(UI.display.get().density === 'compact' ? 'comfortable' : 'compact') },
@@ -6854,7 +6872,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById('btn-header-projector')?.addEventListener('click', () => { closeTools(); openProjectorForKho(); });
     document.getElementById('btn-header-shortcuts')?.addEventListener('click', () => { closeTools(); UI.openShortcutsModal(); });
     document.getElementById('btn-header-onboarding')?.addEventListener('click', () => { closeTools(); UI.openOnboardingModal?.(); });
-    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.16'); });
+    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.17'); });
     document.getElementById('kho-focus-triage')?.addEventListener('click', () => openFocusTriage(0));
     document.getElementById('kho-add-question')?.addEventListener('click', () => openManualQuestionModal(null));
     document.getElementById('kho-dedup-btn')?.addEventListener('click', () => openNearDuplicateModal());
@@ -7273,14 +7291,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     window.addEventListener('hashchange', () => { handleHashDeepLink().catch(() => {}); });
     handleHashDeepLink().catch(() => {});
 
-    // 5. One-time What's New (v3.4.16) check
+    // 5. One-time What's New (v3.4.17) check
     try {
       const seen = localStorage.getItem('qm_changelog_seen');
-      if (seen && seen !== '3.4.16' && UI?.openChangelogModal) {
+      if (seen && seen !== '3.4.17' && UI?.openChangelogModal) {
         // Show only for upgrading users who already used an earlier version
-        UI.openChangelogModal('3.4.16');
+        UI.openChangelogModal('3.4.17');
       } else if (!seen) {
-        localStorage.setItem('qm_changelog_seen', '3.4.16');
+        localStorage.setItem('qm_changelog_seen', '3.4.17');
       }
     } catch {}
     initRunnerMonitorUI();
@@ -7344,7 +7362,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             ok: false,
             staleSw: isStale,
             error: isStale
-              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.16). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
+              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.17). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
               : msg
           };
         });
@@ -7615,7 +7633,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       } else if (connected) {
         connPill.className = 'qm-runner-conn-pill is-connected';
         connPill.textContent = extStore
-          ? (runnerSwVerified ? 'Extension v3.4.16 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
+          ? (runnerSwVerified ? 'Extension v3.4.17 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
           : `Vercel ↔ Extension${runnerBridgeVersion ? ' v' + runnerBridgeVersion : ''} · Tự động đầy đủ`;
       } else {
         connPill.className = 'qm-runner-conn-pill is-connected';

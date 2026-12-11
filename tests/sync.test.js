@@ -409,6 +409,40 @@ test('(#23) connectRealtime joins kho_items filtered by group_code, forwards pos
   assert.equal(timeouts.length, 3, 'no reconnect scheduled after manual disconnect');
 });
 
+test('(#23) connectRealtime caps repeated initial WebSocket handshake failures and switches to HTTP fallback', () => {
+  const FakeWS = createFakeWebSocketClass();
+  const statuses = [];
+  const timeouts = [];
+  let nextTimerId = 1;
+
+  const handle = S.connectRealtime(cfg('nhom-realtime-02'), () => {}, {
+    WebSocket: FakeWS,
+    baseDelayMs: 100,
+    maxDelayMs: 500,
+    maxInitialFailures: 2,
+    jitter: false,
+    onStatus: (st, detail) => statuses.push({ st, detail }),
+    setTimeout: (fn, ms) => { const id = nextTimerId++; timeouts.push({ id, fn, ms, cleared: false }); return id; },
+    clearTimeout: id => { const t = timeouts.find(x => x.id === id); if (t) t.cleared = true; },
+    setInterval: () => 999,
+    clearInterval: () => {}
+  });
+
+  FakeWS.sockets[0].emitDrop();
+  assert.equal(handle.status, 'reconnecting');
+  assert.equal(timeouts.length, 1);
+
+  timeouts[0].fn();
+  FakeWS.sockets[1].emitDrop();
+  assert.equal(handle.status, 'reconnecting');
+  assert.equal(timeouts.length, 2);
+
+  timeouts[1].fn();
+  FakeWS.sockets[2].emitDrop();
+  assert.equal(handle.status, 'fallback');
+  assert.equal(timeouts.length, 2, 'must stop scheduling infinite reconnects after initial handshake failures');
+});
+
 // ---------- (#30) Health Check Tests ----------
 test('(#30) healthCheck reports reachable Supabase stats, outbox pending, and errors/warnings', async () => {
   const srv = fakeServer();

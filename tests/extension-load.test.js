@@ -46,10 +46,10 @@ function loadPopupBundle() {
   return ctx;
 }
 
-test('manifest is MV3-clean v3.4.16 with tabs, sidePanel, contextMenus, notifications, web-bridge, and commands alongside Nordic popup.html', () => {
+test('manifest is MV3-clean v3.4.17 with tabs, sidePanel, contextMenus, notifications, web-bridge, and commands alongside Nordic popup.html', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '3.4.16');
+  assert.equal(manifest.version, '3.4.17');
   assert.ok(manifest.background?.service_worker);
   assert.ok(Array.isArray(manifest.content_scripts) && manifest.content_scripts.length >= 2);
   for (const perm of ['storage', 'tabs', 'activeTab', 'alarms', 'sidePanel', 'contextMenus', 'notifications']) {
@@ -80,7 +80,7 @@ test('manifest is MV3-clean v3.4.16 with tabs, sidePanel, contextMenus, notifica
   assert.ok(manifest.commands?.['open-sidepanel'], 'Missing open-sidepanel command');
 
   const popupHtml = fs.readFileSync(path.join(extDir, 'popup.html'), 'utf8');
-  assert.match(popupHtml, />v3\.4\.16</);
+  assert.match(popupHtml, />v3\.4\.17</);
   assert.match(popupHtml, /id="btn-open-runner"/);
   assert.match(popupHtml, /class="qm-brand-hairline"/);
   assert.match(popupHtml, /stroke="#FFFFFF"/);
@@ -540,6 +540,26 @@ test('#9 4-tier Confidence Traffic-Light classifies green, blue, amber, and red 
   assert.equal(rConflicted.tier, 'red');
   assert.equal(Boolean(rConflicted.provenWrong), false);
   assert.equal(rConflicted.label, 'Cần kiểm tra');
+
+  // v3.4.17: When another user locks a corrected answer (B) -> Câu sai badge clears even if A was in provenFalse or stale proven_wrong existed
+  const lockedCorrect = classifyConfidence(
+    theoryQ,
+    { value: { choices: ['B'] }, by: 'user', locked: true, verify: { verdict: 'proven_wrong' } },
+    { verifier: V, deduction: { provenFalse: { [Q.keyOf(theoryQ)]: [{ sig: sigA, value: { choices: ['A'] } }] } } }
+  );
+  assert.equal(Boolean(lockedCorrect.provenWrong), false);
+  assert.notEqual(lockedCorrect.label, 'Câu sai');
+
+  // v3.4.17: If the locked answer (B) is STILL proven wrong by the system % deduction -> Câu sai badge is re-assigned!
+  const sigB = V.canonicalAnswer(theoryQ, { choices: ['B'] });
+  const lockedStillWrong = classifyConfidence(
+    theoryQ,
+    { value: { choices: ['B'] }, by: 'user', locked: true },
+    { verifier: V, deduction: { provenFalse: { [Q.keyOf(theoryQ)]: [{ sig: sigB, value: { choices: ['B'] } }] } } }
+  );
+  assert.equal(lockedStillWrong.tier, 'red');
+  assert.equal(lockedStillWrong.provenWrong, true);
+  assert.equal(lockedStillWrong.label, 'Câu sai');
   assert.ok(qKey);
 });
 

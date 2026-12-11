@@ -429,7 +429,7 @@ describe('v3.4.0 MV3 Service Worker 3-Topic Runner E2E orchestration', () => {
     const after = await h.send({ type: 'quizmaster_runner_get_state' });
     assert.equal(after.state.active, false);
     assert.equal(after.state.topics['31'].tabId, null);
-    assert.equal(after.runnerApiVersion, '3.4.16');
+    assert.equal(after.runnerApiVersion, '3.4.17');
   });
 
   test('Background SW auto-joins QM_WEB_CONFIG.defaultGroup on fresh browser profile and handles quizmaster_sync_if_stale', async () => {
