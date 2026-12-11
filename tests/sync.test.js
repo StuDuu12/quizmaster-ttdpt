@@ -594,3 +594,29 @@ test('(v3.0.0) exportDeltaPatch and applyDeltaPatch filter by timestamp and merg
 
   assert.throws(() => S.applyDeltaPatch({ format: 'wrong' }, {}), /không hợp lệ/i);
 });
+
+const TSRC = 'https://test.learning2ne1.com/view/luyentap.php?id_khoa_hoc=8&id_learning_bit_khoa_hoc=31&mode=BASIC';
+const tq = id => ({ ...mcq(id), sourceUrl: TSRC });
+
+test('Trang test goes to its own "-test" group and never into the real group', async () => {
+  const srv = fakeServer(), A = client({ raw: Q.rawBankFrom({}, [mcq('1'), tq('9')]) }), real = client(), tst = client();
+  await S.run(cfg(), A, srv);
+  const groups = k => [...srv.rows.values()].filter(r => r.key === k).map(r => r.group_code);
+  assert.deepEqual(groups(Q.keyOf(mcq('1'))), ['nhom-ca-lop-01']);
+  assert.deepEqual(groups(Q.keyOf(tq('9'))), ['nhom-ca-lop-01-test']);
+  assert.equal((await S.run(cfg(), real, srv)).newQuestions, 1);              // nhóm thật chỉ nhận câu thật
+  assert.equal(Object.keys(real.db.raw).some(k => k.startsWith('site:test.')), false);
+  assert.equal((await S.run(cfg('nhom-ca-lop-01-test'), tst, srv)).newQuestions, 1); // nhóm test chỉ nhận câu test
+  assert.deepEqual(Object.keys(tst.db.raw), [Q.keyOf(tq('9'))]);
+  assert.equal((await S.run(cfg(), A, srv)).pushed, 0);                      // chạy lại không đẩy trùng
+});
+
+test('a test row already sitting in the real group is ignored on pull', async () => {
+  const srv = fakeServer(), seed = client({ raw: Q.rawBankFrom({}, [tq('7')]) });
+  await S.run(cfg('nhom-ca-lop-01-test'), seed, srv);
+  for (const [id, r] of [...srv.rows]) srv.rows.set('nhom-ca-lop-01|' + r.key, { ...r, group_code: 'nhom-ca-lop-01' });
+  const B = client();
+  const r = await S.run(cfg(), B, srv);
+  assert.equal(r.newQuestions, 0);
+  assert.deepEqual(B.db.raw, {});
+});

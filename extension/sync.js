@@ -11,6 +11,12 @@
   const URL_RE = /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i;
   const PAGE = 1000, CHUNK = 200, BITS_KEY = '__bits__', DOCS_KEY = '__docs__', INVITE_KEY = '__invite__', ATTEMPTS_KEY = '__attempts__', META_KEY = '__meta__';
 
+  // Tách Trang test khỏi Trang thật: câu quét từ test.learning2ne1.com (key "site:test.learning2ne1.com:...")
+  // chỉ đi vào nhóm riêng "<mã nhóm>-test", không bao giờ vào/ra nhóm thật. Phiên nhập mã "...-test" chỉ thấy câu của Trang test.
+  const TEST_KEY_PREFIX = 'site:test.learning2ne1.com:', TEST_SUFFIX = '-test';
+  const isTestKey = key => String(key || '').startsWith(TEST_KEY_PREFIX);
+  const isTestGroup = group => String(group || '').endsWith(TEST_SUFFIX);
+  const testGroupOf = group => (isTestGroup(group) ? '' : (group + TEST_SUFFIX).length <= 64 ? group + TEST_SUFFIX : '');
   const live = d => (d && !d.deleted ? d : null);
   const stamp = d => Date.parse(d?.lockedAt || d?.at || '') || 0;
   const hash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + s.length; };
@@ -543,7 +549,9 @@
     const scope = settings.url.replace(/\/$/, '') + '|' + settings.group;
     if (state.scope !== scope) state = { since: null, pushed: {}, scope };
     const pulled = await pull(settings, state.since, f);
-    const remote = pulled.filter(r => !r.key.startsWith('__'));
+    const testLane = isTestGroup(settings.group);
+    const inLane = key => isTestKey(key) === testLane;   // nhóm thật chỉ nhận câu thật, nhóm "-test" chỉ nhận câu của Trang test
+    const remote = pulled.filter(r => !r.key.startsWith('__') && inLane(r.key));
     const remoteBitsRow = pulled.find(r => r.key === BITS_KEY);
     const remoteDocsRow = pulled.find(r => r.key === DOCS_KEY);
     const remoteAttemptsRow = pulled.find(r => r.key === ATTEMPTS_KEY);
@@ -590,7 +598,7 @@
     const after = await store.read();
     const effectiveMeta = (hasMetaContent(after.meta) || hasMetaContent(remoteMeta)) ? mergeMeta(after.meta, remoteMeta) : null;
     const editable = canEdit(settings, effectiveMeta);
-    const pushed = { ...state.pushed }, out = [];
+    const pushed = { ...state.pushed }, out = [], testOut = [];
     const mine = Q.splitBanks(after.bank, after.raw).all;
     const rows = [];
     let bitsHash = state.bitsHash, bitsNeeded = false;
@@ -601,6 +609,11 @@
     if (editable) {
       for (const q of mine) {
         const row = rowOf(q, after.answers, after.deleted || {}), h = rowHash(row);
+        if (!inLane(row.key)) {
+          // Câu Trang test đi sang nhóm riêng "-test"; không đẩy vào nhóm thật.
+          if (!testLane && isTestKey(row.key) && pushed[row.key] !== h) testOut.push({ row, h });
+          continue;
+        }
         if (pushed[row.key] === h) continue;
         const rm = remoteMap.get(row.key);
         if (rm && !(row.a && !same(rm.a, row.a)) && !(row.s && !same(rm.s, row.s)) && !((row.q.drev || 0) > (rm.q?.drev || 0))) { pushed[row.key] = h; continue; }
@@ -641,6 +654,11 @@
 
       if (rows.length) await push(settings, rows, f);
       out.forEach(o => { pushed[o.row.key] = o.h; });
+      const tg = testGroupOf(settings.group);
+      if (tg && testOut.length) {
+        await push({ ...settings, group: tg }, testOut.map(o => o.row), f);
+        testOut.forEach(o => { pushed[o.row.key] = o.h; });
+      }
     }
 
     const allRemote = pulled;
