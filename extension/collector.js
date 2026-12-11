@@ -714,6 +714,7 @@
     }
     function restSettings() {
       return {
+        prefsVersion: 2,
         continuous: document.getElementById('qm-continuous').checked,
         autoResume: document.getElementById('qm-auto-resume')?.checked !== false,
         autoTtl: document.getElementById('qm-auto-ttl')?.checked !== false,
@@ -1036,15 +1037,16 @@
                 break;
               }
               let anyRemaining = false, earliestFreshAt = Infinity;
+              const continuousLoop = !!(state.settings.continuous && !state.settings.backfillOnly);
               for (const [tk, st] of Object.entries(state.topicStats || {})) {
                 st.have = freshCounts[tk] ?? st.have;
-                st.done = state.settings.backfillOnly ? false : !!(st.poolSize > 0 && st.have >= st.poolSize);
+                st.done = (state.settings.backfillOnly || continuousLoop) ? false : !!(st.poolSize > 0 && st.have >= st.poolSize);
                 if (!st.done) {
                   st.rounds = 0; st.stale = 0; anyRemaining = true;
                   if (st.nextFreshAt && st.nextFreshAt < earliestFreshAt) earliestFreshAt = st.nextFreshAt;
                 }
               }
-              if (!state.settings.backfillOnly && !anyRemaining && Object.keys(state.topicStats || {}).length > 0 && Object.values(state.topicStats).every(t => t.poolSize > 0)) {
+              if (!state.settings.backfillOnly && !continuousLoop && !anyRemaining && Object.keys(state.topicStats || {}).length > 0 && Object.values(state.topicStats).every(t => t.poolSize > 0)) {
                 record('Đã thu thập đủ 100% câu hỏi ở tất cả chủ đề!');
                 sendDesktopNotification('QuizMaster - Hoàn tất 100%', 'Đã thu thập đủ 100% câu hỏi ở tất cả chủ đề trong khóa học.');
                 break;
@@ -1106,7 +1108,7 @@
                 curStat.have = (curStat.have || 0) + result.added;
                 curStat.stale = (result.added || healedNow) ? 0 : (curStat.stale || 0) + 1;
                 curStat.nextFreshAt = now() + (Math.max(5, Number(quiz.timeLimitSec) || 300) + 2) * 1000;
-                if (!state.settings.backfillOnly && curStat.poolSize > 0 && curStat.have >= curStat.poolSize) curStat.done = true;
+                if (!state.settings.backfillOnly && !state.settings.continuous && curStat.poolSize > 0 && curStat.have >= curStat.poolSize) curStat.done = true;
               }
               state.targetIndex++; state.roundInTarget = 0; state.stale = 0; await checkpoint();
               await refreshBackfillButton();
@@ -1328,12 +1330,21 @@
       else if (savedPreview?.settings?.intervalMs) document.getElementById('qm-request-delay').value = savedPreview.settings.intervalMs / 1000;
       const restDefaults = prefs || savedPreview?.settings;
       if (restDefaults) {
-        document.getElementById('qm-continuous').checked = restDefaults.continuous !== false;
+        const upgradeLegacyContinuous = !restDefaults.prefsVersion;
+        document.getElementById('qm-continuous').checked = upgradeLegacyContinuous ? true : restDefaults.continuous !== false;
         document.getElementById('qm-cycle-rest').value = (restDefaults.cycleRestMs || 300000) / 60000;
         if (restDefaults.autoResume !== undefined) document.getElementById('qm-auto-resume').checked = !!restDefaults.autoResume;
         if (restDefaults.autoTtl !== undefined) document.getElementById('qm-auto-ttl').checked = !!restDefaults.autoTtl;
+        if (upgradeLegacyContinuous) {
+          const upgraded = { ...restSettings(), continuous: true, prefsVersion: 2 };
+          if (chrome.storage?.local?.set) chrome.storage.local.set({ [restPrefsKey]: upgraded }).catch(() => {});
+          else { try { localStorage.setItem(restPrefsKey, JSON.stringify(upgraded)); } catch {} }
+        }
       }
       document.getElementById('qm-apply-rest').addEventListener('click', applyRestControls);
+      for (const ctlId of ['qm-continuous', 'qm-auto-resume', 'qm-auto-ttl', 'qm-request-delay', 'qm-cycle-rest']) {
+        document.getElementById(ctlId)?.addEventListener('change', applyRestControls);
+      }
       initAISettings().catch(() => {});
       const topicMeta = await rememberTopics(document).catch(() => ({ names: {}, pools: {} }));
       // #18 Lockout Budget Guard on chude_*.html / luyen_tap_learning_bit.php / score pages

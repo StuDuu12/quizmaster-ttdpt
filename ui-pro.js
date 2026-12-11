@@ -6420,6 +6420,9 @@
 
   /* --- In-App What's New Changelog Modal --- */
   const CHANGELOG_ENTRIES = {
+    '3.4.9': [
+      { group: 'Bật và giữ ổn định chế độ Cào liên tục qua mọi chu kỳ', items: ['Tự động nâng cấp cấu hình quét cũ để bật sẵn ô Cào liên tục (prefsVersion 2) thay vì bị kẹt tắt và tự dừng ngay sau chu kỳ đầu 3 lượt', 'Tự động lưu và áp dụng ngay mỗi khi bật/tắt Cào liên tục, Tự động tiếp tục, Tự căn theo giờ đề mới, Giãn cách hoặc Nghỉ dự phòng mà không cần bấm thêm nút Áp dụng', 'Khi Cào liên tục đang bật, thanh quét tiếp tục xoay vòng qua các chu kỳ để quét bổ sung câu thiếu/đề đổi cho tới khi người dùng chủ động bấm Dừng thay vì tự ngắt ở 1 chu kỳ'] }
+    ],
     '3.4.8': [
       { group: 'Tự động đồng bộ giữa Chrome, Brave và Web Vercel', items: ['Nhúng sẵn thông tin Kho nhóm mặc định vào cấu hình Extension (extension/config.js) để khi cài trên Chrome, Brave hoặc hồ sơ trình duyệt mới tự động kết nối & đồng bộ ngay ở chế độ cộng tác mà không cần nhập mã nhóm thủ công', 'Bổ sung tự động đồng bộ nền khi vừa mở trình duyệt (onStartup), ngay sau khi cài/cập nhật Extension (onInstalled), mỗi khi mở trang learning2ne1.com quá 25 giây chưa kéo delta và rút chu kỳ quét nền xuống 1 phút', 'Cho phép trang Kho của Extension tự động kết nối nhóm mặc định, tải đầy đủ Kho khi bộ nhớ trống và tự làm mới giao diện ngay sau khi đồng bộ delta hoặc WebSocket mà không cần bấm F5'] }
     ],
@@ -6498,10 +6501,10 @@
 
   let activeChangelog = null;
 
-  function openChangelogModal(version = '3.4.8', opts = {}) {
+  function openChangelogModal(version = '3.4.9', opts = {}) {
     if (!hasDom()) return null;
     if (activeChangelog) activeChangelog.close();
-    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.8'];
+    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.9'];
 
     const backdrop = document.createElement('div');
     backdrop.className = 'qm-modal-backdrop';
