@@ -80,6 +80,45 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     }).then(() => { updateBadge().catch(() => {}); respond({ ok: true }); }).catch(error => respond({ ok: false, error: String(error.message || error) }));
     return true;
   }
+  if (message?.type === 'quizmaster_testsite_pull') {
+    chrome.storage.local.get(QuizSync.SETTINGS_KEY)
+      .then(d => resolveEffectiveSyncSettings(d[QuizSync.SETTINGS_KEY], { persist: true }))
+      .then(cfg => QuizSync.pullTest(cfg, (u, o) => fetch(u, o)))
+      .then(res => respond({ ok: true, ...res }))
+      .catch(error => respond({ ok: false, error: String(error.message || error) }));
+    return true;
+  }
+  if (message?.type === 'quizmaster_testsite_push') {
+    queued(async () => {
+      const sData = await chrome.storage.local.get(QuizSync.SETTINGS_KEY);
+      const cfg = await resolveEffectiveSyncSettings(sData[QuizSync.SETTINGS_KEY], { persist: true });
+      const rows = Array.isArray(message.rows) ? message.rows : [];
+      const pushed = await QuizSync.pushTestRows(cfg, rows, (u, o) => fetch(u, o));
+      // Đồng bộ ngược thay đổi Trang test về bộ nhớ cục bộ Extension cho các khóa site:test.learning2ne1.com:*
+      const store = await chrome.storage.local.get(['quizmaster_raw_bank', QuizAI.ANSWERS_KEY, QuizSync.DELETED_KEY]);
+      const rawItems = [];
+      const nextAnswers = { ...(store[QuizAI.ANSWERS_KEY] || {}) };
+      const nextDeleted = { ...(store[QuizSync.DELETED_KEY] || {}) };
+      for (const r of rows) {
+        if (!r || !String(r.key || '').startsWith('site:test.learning2ne1.com:') || !r.q) continue;
+        const cleanQ = { ...r.q };
+        if (cleanQ.drev) {
+          nextDeleted[r.key] = { deleted: !!cleanQ.deleted, drev: cleanQ.drev, at: new Date().toISOString() };
+        }
+        delete cleanQ.deleted;
+        delete cleanQ.drev;
+        rawItems.push(QuizCore.toRaw(cleanQ));
+        if (r.a) nextAnswers[r.key] = r.a;
+      }
+      await chrome.storage.local.set({
+        ...(rawItems.length ? { quizmaster_raw_bank: QuizCore.rawBankFrom(store.quizmaster_raw_bank, rawItems) } : {}),
+        [QuizAI.ANSWERS_KEY]: nextAnswers,
+        [QuizSync.DELETED_KEY]: nextDeleted
+      });
+      return pushed;
+    }).then(res => respond({ ok: true, ...res })).catch(error => respond({ ok: false, error: String(error.message || error) }));
+    return true;
+  }
   if (message?.type === 'quizmaster_sync_now') { runSync(true, message.reset).then(respond); return true; }
   if (message?.type === 'quizmaster_sync_if_stale') {
     syncIfStale(Number(message.maxAgeMs) || 25000)
@@ -1083,8 +1122,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.11';
-      return { ok: true, runnerApiVersion: '3.4.11', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.12';
+      return { ok: true, runnerApiVersion: '3.4.12', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 
@@ -1129,8 +1168,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.11';
-      return { ok: true, runnerApiVersion: '3.4.11', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.12';
+      return { ok: true, runnerApiVersion: '3.4.12', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 

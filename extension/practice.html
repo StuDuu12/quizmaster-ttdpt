@@ -116,7 +116,7 @@
               <div class="qm-menu-sep"></div>
               <button type="button" class="qm-menu-item" id="btn-header-shortcuts"><span>Phím tắt bàn phím</span><kbd class="qm-kbd">?</kbd></button>
               <button type="button" class="qm-menu-item" id="btn-header-onboarding"><span>Hướng dẫn nhanh 4 bước</span></button>
-              <button type="button" class="qm-menu-item" id="btn-header-changelog"><span>Có gì mới (v3.4.11)</span></button>
+              <button type="button" class="qm-menu-item" id="btn-header-changelog"><span>Có gì mới (v3.4.12)</span></button>
             </div>
           </div>
         </details>
@@ -363,11 +363,11 @@
         <div class="kho-group kho-selects-grid">
           <label>Chủ đề<select id="bank-topic-filter" class="filter-select"><option value="all">Tất cả chủ đề</option></select></label>
           <label>Cụm tương tự<select id="bank-family-filter" class="filter-select"><option value="all">Tất cả câu hỏi</option></select></label>
-          <label>Nguồn<select id="bank-source-filter" class="filter-select"><option value="all">Tất cả nguồn</option><option value="test">Trang test</option><option value="real">Trang thật</option><option value="unknown">Chưa rõ nguồn</option></select></label>
+          <label>Nguồn<select id="bank-source-filter" class="filter-select"><option value="all">Tất cả nguồn</option><option value="real">Trang thật</option><option value="unknown">Chưa rõ nguồn</option></select></label>
           <label>Sắp xếp<select id="bank-sort-order" class="filter-select"><option value="newest">Mới nhất</option><option value="oldest">Cũ nhất</option><option value="topic">Theo chủ đề</option><option value="pinned">Ghim lên đầu</option></select></label>
         </div>
         <select id="bank-type-filter" hidden aria-hidden="true"><option value="ALL">Tất cả</option><option value="multiplechoice">Trắc nghiệm</option><option value="match">Nối cột</option><option value="fill">Điền từ</option><option value="sequences">Sắp xếp</option></select>
-        <select id="kho-status-filter" hidden aria-hidden="true"><option value="all">all</option><option value="none">none</option><option value="draft">draft</option><option value="locked">locked</option><option value="disputed">disputed</option><option value="families">families</option><option value="anomalies">anomalies</option><option value="deleted">deleted</option><option value="incomplete">incomplete</option></select>
+        <select id="kho-status-filter" hidden aria-hidden="true"><option value="all">all</option><option value="none">none</option><option value="draft">draft</option><option value="locked">locked</option><option value="disputed">disputed</option><option value="families">families</option><option value="anomalies">anomalies</option><option value="incomplete">incomplete</option></select>
         <select id="bank-search-scope" hidden aria-hidden="true"><option value="all">all</option></select>
         <select id="bank-status-filter" hidden aria-hidden="true"><option value="all">all</option></select>
 
@@ -942,12 +942,12 @@
       </div>
     </section>
 
-    <!-- View 6: Trang test (câu quét từ test.learning2ne1.com, lưu ở nhóm riêng "-test"), giao diện giống Kho câu hỏi -->
-    <section id="testsite-section" class="bank-section kho hidden" aria-label="Câu hỏi của Trang test">
+    <!-- View 6: Trang test (trình cào riêng & quản lý câu hỏi cho test.learning2ne1.com, lưu nhóm "-test") -->
+    <section id="testsite-section" class="bank-section kho hidden" aria-label="Câu hỏi và trình cào Trang test">
       <aside class="kho-side" aria-label="Bộ lọc Trang test">
         <div class="bank-search-control kho-search">
           <label for="testsite-search" class="visually-hidden">Tìm trong Trang test</label>
-          <input type="search" id="testsite-search" class="search-input" placeholder="Tìm câu hỏi, lựa chọn...">
+          <input type="search" id="testsite-search" class="search-input" placeholder="Tìm câu hỏi, lựa chọn, #ID...">
           <button type="button" id="testsite-clear-search" aria-label="Xóa từ khóa">×</button>
         </div>
         <div class="kho-group">
@@ -962,13 +962,13 @@
           <label>Chủ đề<select id="testsite-topic" class="filter-select"><option value="all">Tất cả chủ đề</option></select></label>
           <label>Sắp xếp<select id="testsite-sort" class="filter-select"><option value="newest">Mới nhất</option><option value="oldest">Cũ nhất</option><option value="topic">Theo chủ đề</option></select></label>
         </div>
-        <p class="kho-hint">Câu quét từ test.learning2ne1.com, lưu ở nhóm riêng, không lẫn vào Kho thật. Tab này chỉ để xem.</p>
+        <p id="testsite-sync-status" class="kho-hint">Cào riêng trên <b>test.learning2ne1.com</b> và đồng bộ vào nhóm riêng <code>-test</code>. Sửa, chốt hay xóa ở đây không ảnh hưởng Kho câu hỏi chính.</p>
       </aside>
 
       <div class="kho-main">
         <div class="kho-head">
           <div>
-            <h2 id="testsite-title">Trang test</h2>
+            <h2 id="testsite-title">Trang test · Kho &amp; Trình cào riêng</h2>
             <p id="testsite-summary" class="bank-summary">Đang tải dữ liệu...</p>
           </div>
           <div class="kho-progress-labeled" title="Tiến độ đáp án của Trang test">
@@ -980,15 +980,54 @@
           </div>
         </div>
 
+        <div class="qm-testsite-scraper-card" aria-label="Trình cào riêng cho Trang test">
+          <div class="qm-testsite-scraper-head">
+            <div>
+              <strong>Trình cào riêng trên test.learning2ne1.com</strong>
+              <span id="testsite-scraper-hint" class="ai-note">Tách biệt hoàn toàn khỏi Kho câu hỏi chính · dữ liệu tự động lưu vào nhóm <code>-test</code> để bạn sửa, chốt hoặc xóa tự do.</span>
+            </div>
+            <div class="qm-testsite-scraper-actions">
+              <button type="button" id="testsite-btn-scan-safe" class="btn btn-primary" title="Mở trang test và tự động cào đề nháp an toàn">Cào đề Trang test (An toàn)</button>
+              <button type="button" id="testsite-btn-scan-farm" class="btn btn-outline" title="Mở trang test và bật khung Quét có nộp bài để lấy đáp án máy chủ">Cào lấy đáp án (Trang test)</button>
+              <button type="button" id="testsite-btn-open-site" class="btn btn-outline" title="Mở liên kết Trang test trong tab mới">Mở Trang test ↗</button>
+            </div>
+          </div>
+          <div class="qm-testsite-scraper-controls">
+            <label>Trang đích nhanh
+              <select id="testsite-scan-preset" class="filter-select">
+                <option value="https://test.learning2ne1.com/view/mycourses.html">Danh sách khóa học (mycourses.html)</option>
+                <option value="https://test.learning2ne1.com/view/chude_8.html">Chủ đề #8 (chude_8.html)</option>
+                <option value="custom">URL tùy chỉnh</option>
+              </select>
+            </label>
+            <label>Đường dẫn Trang test cần cào
+              <input type="url" id="testsite-scan-url" class="search-input" value="https://test.learning2ne1.com/view/mycourses.html" placeholder="https://test.learning2ne1.com/view/..." spellcheck="false">
+            </label>
+          </div>
+        </div>
+
         <div class="bank-results-bar">
           <span id="testsite-result-count" aria-live="polite"></span>
-          <button type="button" id="testsite-reload" class="btn btn-outline" title="Tải lại câu của Trang test từ nhóm riêng">Làm mới</button>
+          <span id="testsite-note" class="bank-template-note" aria-live="polite"></span>
+          <button type="button" id="testsite-add-question" class="btn btn-outline" title="Thêm câu hỏi thủ công vào Trang test">+ Thêm câu</button>
+          <button type="button" id="testsite-select-all" class="btn btn-outline">Chọn tất cả</button>
+          <button type="button" id="testsite-export-json" class="btn btn-outline" title="Xuất danh sách câu đang lọc ra tệp JSON">Xuất JSON</button>
+          <button type="button" id="testsite-reload" class="btn btn-outline" title="Đồng bộ hai chiều và làm mới danh sách Trang test">Làm mới</button>
+        </div>
+
+        <div class="qm-bulk-bar" id="testsite-bulk" hidden role="region" aria-label="Thao tác hàng loạt Trang test">
+          <span>Đã chọn <b id="testsite-sel-count">0</b> câu</span>
+          <button type="button" class="btn btn-primary" id="testsite-lock-selected">Chốt tất cả</button>
+          <button type="button" class="btn btn-outline" id="testsite-unlock-selected">Bỏ chốt</button>
+          <button type="button" class="btn btn-outline" id="testsite-sel-filtered">Chọn đang lọc</button>
+          <button type="button" class="btn btn-outline" id="testsite-clear-sel">Bỏ chọn</button>
+          <button type="button" class="btn btn-outline is-danger" id="testsite-del-selected">Xóa đã chọn</button>
         </div>
 
         <div class="bank-items-grid" id="testsite-grid"></div>
         <div id="testsite-empty" class="kho-empty-card hidden">
           <h3>Không tìm thấy câu hỏi phù hợp</h3>
-          <p>Thử xóa từ khóa tìm kiếm hoặc chọn lại bộ lọc ở thanh bên trái.</p>
+          <p>Thử xóa từ khóa tìm kiếm, chọn lại bộ lọc ở thanh bên trái, hoặc bấm "Cào đề Trang test (An toàn)" ở trên để thu thập thêm.</p>
         </div>
 
         <nav class="bank-pagination qm-pager-sticky" aria-label="Phân trang Trang test">

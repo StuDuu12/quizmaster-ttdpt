@@ -205,12 +205,24 @@
     return rows;
   }
 
-  // Đọc (chỉ đọc) toàn bộ câu của Trang test từ nhóm riêng "<mã nhóm>-test", để tab "Trang test" hiển thị.
+  // Đọc toàn bộ câu của Trang test từ nhóm riêng "<mã nhóm>-test", để tab "Trang test" hiển thị.
   async function pullTest(s, f = root.fetch.bind(root)) {
     const group = isTestGroup(s?.group) ? s.group : testGroupOf(s?.group);
     if (!group || validate(s)) return { group: '', rows: [] };
     const rows = (await pull({ ...s, group }, null, f)).filter(r => isTestKey(r.key));
     return { group, rows };
+  }
+
+  // Đẩy các chỉnh sửa / chốt / xóa câu hỏi của Trang test lên nhóm riêng "<mã nhóm>-test" (chỉ nhận key Trang test).
+  async function pushTestRows(s, rows, f = root.fetch.bind(root)) {
+    const group = isTestGroup(s?.group) ? s.group : testGroupOf(s?.group);
+    const problem = validate(s);
+    if (problem) throw new Error(problem);
+    if (!group) throw new Error('Mã nhóm Trang test không hợp lệ.');
+    const safeRows = (Array.isArray(rows) ? rows : []).filter(r => r && isTestKey(r.key) && r.q);
+    if (!safeRows.length) return { group, pushed: 0 };
+    await push({ ...s, group }, safeRows, f);
+    return { group, pushed: safeRows.length };
   }
 
   async function push(s, rows, f) {
@@ -672,7 +684,19 @@
       out.forEach(o => { pushed[o.row.key] = o.h; });
       const tg = testGroupOf(settings.group);
       if (tg && testOut.length) {
-        await push({ ...settings, group: tg }, testOut.map(o => o.row), f);
+        const existingTest = await pull({ ...settings, group: tg }, null, f).catch(() => []);
+        const rtMap = new Map(existingTest.map(r => [r.key, r]));
+        const mergedTestRows = testOut.map(({ row }) => {
+          const rt = rtMap.get(row.key);
+          if (!rt) return row;
+          const mergedA = mergeAnswer(row.a || undefined, rt.a || undefined) || null;
+          const rtDrev = rt.q?.drev || 0, rowDrev = row.q?.drev || 0;
+          const mergedQ = rtDrev > rowDrev
+            ? { ...row.q, deleted: !!rt.q.deleted, drev: rtDrev }
+            : row.q;
+          return { key: row.key, q: mergedQ, a: mergedA, s: row.s || rt.s || null };
+        });
+        await push({ ...settings, group: tg }, mergedTestRows, f);
         testOut.forEach(o => { pushed[o.row.key] = o.h; });
       }
     }
@@ -1181,6 +1205,6 @@ end $$;
 grant execute on function public.kho_register_totp(text) to anon;
 grant execute on function public.kho_redeem_totp(text) to anon;`;
 
-  root.QuizSync = { SETTINGS_KEY, STATE_KEY, DELETED_KEY, META_KEY, GROUP_RE, TOTP_RE, TOTP_STEP_SEC, REALTIME_HEARTBEAT_MS, generateTotp, otpauthUri, publishInvite, redeemInvite, mergeAnswer, mergeMeta, nextDraft, nextDeleted, validate, canEdit, pullTest, createReadOnlyShareUrl, parseShareParams, exportDeltaPatch, applyDeltaPatch, run, check, rowOf, connectRealtime, healthCheck, SETUP_SQL };
+  root.QuizSync = { SETTINGS_KEY, STATE_KEY, DELETED_KEY, META_KEY, GROUP_RE, TOTP_RE, TOTP_STEP_SEC, REALTIME_HEARTBEAT_MS, generateTotp, otpauthUri, publishInvite, redeemInvite, mergeAnswer, mergeMeta, nextDraft, nextDeleted, validate, canEdit, pullTest, pushTestRows, isTestGroup, createReadOnlyShareUrl, parseShareParams, exportDeltaPatch, applyDeltaPatch, run, check, rowOf, connectRealtime, healthCheck, SETUP_SQL };
   if (typeof module !== 'undefined') module.exports = root.QuizSync;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

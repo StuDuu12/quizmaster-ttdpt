@@ -682,3 +682,56 @@ test('sync quarantines pre-v3.4.11 poisoned banner-80% attempts while keeping v2
   assert.equal(pushedIds.includes('att-poisoned'), false, 'Supabase __attempts__ must scrub poisoned banner-80% attempts on sync');
   assert.deepEqual(pushedIds.sort(), ['att-real-100', 'att-v2-80'].sort());
 });
+
+test('pushTestRows syncs edits, locks, and deletes strictly to "-test" and ignores real-site keys', async () => {
+  const srv = fakeServer();
+  const realKey = Q.keyOf(mcq('1'));
+  const testKey = Q.keyOf(tq('9'));
+
+  const res = await S.pushTestRows(cfg(), [
+    { key: realKey, q: mcq('1'), a: { value: { choices: ['a'] }, locked: true, rev: 1 }, s: null },
+    { key: testKey, q: tq('9'), a: { value: { choices: ['a'] }, by: 'user', locked: true, rev: 2, at: '2026-12-11T09:00:00Z' }, s: null }
+  ], srv);
+
+  assert.equal(res.group, 'nhom-ca-lop-01-test');
+  assert.equal(res.pushed, 1, 'must ignore real-site row');
+  assert.equal(srv.rows.has('nhom-ca-lop-01-test|' + realKey), false);
+  const stored = srv.rows.get('nhom-ca-lop-01-test|' + testKey);
+  assert.equal(stored.a.locked, true);
+  assert.equal(stored.a.rev, 2);
+
+  // Deleting on Trang test propagates deleted+drev to -test only
+  await S.pushTestRows(cfg(), [{ key: testKey, q: { ...tq('9'), deleted: true, drev: 1 }, a: stored.a, s: null }], srv);
+  assert.equal(srv.rows.get('nhom-ca-lop-01-test|' + testKey).q.deleted, true);
+  assert.equal(srv.rows.get('nhom-ca-lop-01-test|' + testKey).q.drev, 1);
+
+  const pulled = await S.pullTest(cfg(), srv);
+  assert.equal(pulled.rows.length, 1);
+  assert.equal(pulled.rows[0].q.deleted, true);
+});
+
+test('sync run merges testOut against existing "-test" edits instead of overwriting newer lock/delete', async () => {
+  const srv = fakeServer();
+  const testItem = tq('9');
+  const testKey = Q.keyOf(testItem);
+
+  // Trang test already has a newer locked answer rev: 3
+  await S.pushTestRows(cfg(), [{
+    key: testKey,
+    q: testItem,
+    a: { value: { choices: ['b'] }, by: 'user', locked: true, rev: 3, at: '2026-12-11T09:10:00Z' },
+    s: null
+  }], srv);
+
+  // Extension client still holds an older draft rev: 1 for the same test question
+  const extClient = client({
+    raw: Q.rawBankFrom({}, [testItem]),
+    answers: { [testKey]: { value: { choices: ['a'] }, by: 'gemini', locked: false, rev: 1, at: '2026-12-11T08:00:00Z' } }
+  });
+  await S.run(cfg(), extClient, srv);
+
+  const remoteAfter = srv.rows.get('nhom-ca-lop-01-test|' + testKey);
+  assert.equal(remoteAfter.a.rev, 3, 'newer remote locked answer in -test must not be overwritten by older scan');
+  assert.equal(remoteAfter.a.locked, true);
+  assert.deepEqual(remoteAfter.a.value, { choices: ['b'] });
+});

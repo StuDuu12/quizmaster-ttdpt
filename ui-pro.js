@@ -6420,6 +6420,9 @@
 
   /* --- In-App What's New Changelog Modal --- */
   const CHANGELOG_ENTRIES = {
+    '3.4.12': [
+      { group: 'Tach rieng trang cao Trang test day du Chot / Sua / Xoa va bo muc Da xoa o Kho', items: ['Go bo muc loc Da xoa (331 cau test cu) khoi thanh ben Kho cau hoi va cach ly hoan toan cau test.learning2ne1.com khoi Kho chinh', 'Nang cap tab Trang test thanh trinh cao va quan ly cau hoi doc lap giong het Kho cau hoi: cao de an toan, cao nop bai lay dap an, chon/sua dap an, Chot / Bo chot, Sua noi dung cau, + Them cau, Xoa cau (co Hoan tac) va thao tac hang loat', 'Dong bo hai chieu du lieu Trang test voi nhom rieng -test tren Supabase va chong ghi de nham khi Extension dong bo'] }
+    ],
     '3.4.11': [
       { group: 'Sua triet de loi ghi nhan 100% bi lech thanh 80% khi nop bai LMS', items: ['Ho tro chuan hoa Unicode NFD/NFC cho nhan "Diem cua ban: 100%" tren trang score_luyen_tap cua learning2ne1.com va loai bo toan bo giao dien QuizMaster (#qm-collector-banner co chu "An toan 80%") khi doc diem', 'Uu tien ghi nhan diem truoc khi chen banner quet tren trang ket qua va gan dau scoreParserVersion: 2 cho moi luot moi', 'Tu dong cach ly va don sach cac luot 80% gia cu (truoc v3.4.11) trong bo suy luan cuc bo lan Supabase ma khong anh huong cac cau da chot dung'] }
     ],
@@ -6507,10 +6510,10 @@
 
   let activeChangelog = null;
 
-  function openChangelogModal(version = '3.4.11', opts = {}) {
+  function openChangelogModal(version = '3.4.12', opts = {}) {
     if (!hasDom()) return null;
     if (activeChangelog) activeChangelog.close();
-    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.11'];
+    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.12'];
 
     const backdrop = document.createElement('div');
     backdrop.className = 'qm-modal-backdrop';
