@@ -154,8 +154,8 @@ describe('v3.4.0 QuizRunner core unit tests', () => {
 });
 
 describe('v3.4.0 MV3 Service Worker 3-Topic Runner E2E orchestration', () => {
-  function bootBackgroundHarness() {
-    const storage = {};
+  function bootBackgroundHarness(opts = {}) {
+    const storage = { ...(opts.initialStorage || {}) };
     const tabs = new Map();
     const windows = new Map();
     let nextTabId = 200;
@@ -164,11 +164,13 @@ describe('v3.4.0 MV3 Service Worker 3-Topic Runner E2E orchestration', () => {
     const notifications = [];
     let onMessageListener = null;
     let onRemovedListener = null;
+    let onStartupListener = null;
 
     const chrome = {
       runtime: {
         onMessage: { addListener(fn) { onMessageListener = fn; } },
         onInstalled: { addListener() {} },
+        onStartup: { addListener(fn) { onStartupListener = fn; } },
         getURL: p => `chrome-extension://test/${p}`
       },
       commands: { onCommand: { addListener() {} } },
@@ -249,13 +251,14 @@ describe('v3.4.0 MV3 Service Worker 3-Topic Runner E2E orchestration', () => {
       console,
       setTimeout,
       clearTimeout,
-      fetch: async () => ({ ok: true, json: async () => [] })
+      fetch: opts.fetch || (async () => ({ ok: true, json: async () => [] }))
     };
     ctx.globalThis = ctx;
     ctx.self = ctx;
     ctx.importScripts = (...names) => {
       for (const n of names) {
         vm.runInContext(fs.readFileSync(path.join(extDir, n), 'utf8'), ctx, { filename: n });
+        if (n === 'config.js' && opts.config !== undefined) ctx.QM_WEB_CONFIG = opts.config;
       }
     };
     vm.createContext(ctx);
@@ -266,7 +269,16 @@ describe('v3.4.0 MV3 Service Worker 3-Topic Runner E2E orchestration', () => {
       if (!keep) resolve(undefined);
     });
 
-    return { storage, tabs, windows, sentToTabs, notifications, send, triggerTabRemoved: id => onRemovedListener(id) };
+    return {
+      storage,
+      tabs,
+      windows,
+      sentToTabs,
+      notifications,
+      send,
+      triggerTabRemoved: id => onRemovedListener(id),
+      triggerStartup: () => onStartupListener?.()
+    };
   }
 
   test('starts 3 background tabs, auto-triggers fill_all, never auto-submits, advances after score, guards lockout, and tiles 3 windows', async () => {
@@ -417,7 +429,99 @@ describe('v3.4.0 MV3 Service Worker 3-Topic Runner E2E orchestration', () => {
     const after = await h.send({ type: 'quizmaster_runner_get_state' });
     assert.equal(after.state.active, false);
     assert.equal(after.state.topics['31'].tabId, null);
-    assert.equal(after.runnerApiVersion, '3.4.7');
+    assert.equal(after.runnerApiVersion, '3.4.8');
+  });
+
+  test('Background SW auto-joins QM_WEB_CONFIG.defaultGroup on fresh browser profile and handles quizmaster_sync_if_stale', async () => {
+    const fetchLog = [];
+    const mockFetch = async (url, init = {}) => {
+      const u = String(url);
+      const method = String(init.method || 'GET').toUpperCase();
+      fetchLog.push({ url: u, method, group: init.headers?.['x-group-code'] || '' });
+      if (method === 'GET' && u.includes('/rest/v1/kho_items')) {
+        if (/[?&]limit=1(?:&|$)/.test(u)) {
+          return {
+            ok: true,
+            json: async () => [{ key: 'id:sync-q1' }],
+            headers: { get: k => (String(k).toLowerCase() === 'content-range' ? '0-0/1' : null) }
+          };
+        }
+        return {
+          ok: true,
+          json: async () => [{
+            key: 'id:sync-q1',
+            q: { questionId: 'sync-q1', type: 'multiplechoice', selectionMode: 'single', question: 'Synced Q?', options: ['A', 'B'] },
+            a: { value: { choices: ['A'] }, by: 'user', locked: true, rev: 1, at: '2026-12-11T00:00:00Z' },
+            s: null,
+            updated_at: '2026-12-11T00:00:00Z'
+          }],
+          headers: { get: () => null }
+        };
+      }
+      return { ok: true, json: async () => null, headers: { get: () => null } };
+    };
+
+    const h = bootBackgroundHarness({
+      config: {
+        url: 'https://demo.supabase.co',
+        anonKey: 'sb_publishable_demo',
+        defaultGroup: 'kho-test-sync-01',
+        defaultRole: 'editor'
+      },
+      fetch: mockFetch
+    });
+
+    // 1. Fresh browser profile (quizmaster_sync empty): quizmaster_sync_if_stale must auto-join & pull
+    const res1 = await h.send({ type: 'quizmaster_sync_if_stale', maxAgeMs: 25000 });
+    assert.equal(res1.ok, true);
+    assert.equal(res1.pulled, 1);
+    assert.equal(h.storage.quizmaster_sync?.enabled, true);
+    assert.equal(h.storage.quizmaster_sync?.group, 'kho-test-sync-01');
+    assert.equal(h.storage.quizmaster_sync?.role, 'editor');
+    assert.ok(h.storage.quizmaster_raw_bank?.['id:sync-q1'], 'Pulled question must be stored in local raw bank');
+    assert.ok(fetchLog.some(f => f.group === 'kho-test-sync-01'));
+
+    // 2. Subsequent stale check within maxAgeMs skips redundant network pull
+    const countBefore = fetchLog.length;
+    const res2 = await h.send({ type: 'quizmaster_sync_if_stale', maxAgeMs: 25000 });
+    assert.equal(res2.ok, true);
+    assert.equal(res2.fresh, true);
+    assert.equal(fetchLog.length, countBefore);
+
+    // 3. Custom saved.group or leftDefault: true must NEVER be overwritten by defaultGroup
+    const customHarness = bootBackgroundHarness({
+      config: {
+        url: 'https://demo.supabase.co',
+        anonKey: 'sb_publishable_demo',
+        defaultGroup: 'kho-test-sync-01',
+        defaultRole: 'editor'
+      },
+      initialStorage: {
+        quizmaster_sync: { url: 'https://demo.supabase.co', anonKey: 'sb_publishable_demo', group: 'kho-custom-9999', enabled: true, role: 'owner' }
+      },
+      fetch: async (url, init = {}) => {
+        fetchLog.push({ url: String(url), method: String(init.method || 'GET'), group: init.headers?.['x-group-code'] || '' });
+        return { ok: true, json: async () => [], headers: { get: () => null } };
+      }
+    });
+    const resCustom = await customHarness.send({ type: 'quizmaster_sync_if_stale', maxAgeMs: 0 });
+    assert.equal(resCustom.ok, true);
+    assert.equal(customHarness.storage.quizmaster_sync.group, 'kho-custom-9999');
+
+    const leftHarness = bootBackgroundHarness({
+      config: {
+        url: 'https://demo.supabase.co',
+        anonKey: 'sb_publishable_demo',
+        defaultGroup: 'kho-test-sync-01',
+        defaultRole: 'editor'
+      },
+      initialStorage: {
+        quizmaster_sync: { url: 'https://demo.supabase.co', anonKey: 'sb_publishable_demo', group: '', enabled: false, leftDefault: true }
+      }
+    });
+    const resLeft = await leftHarness.send({ type: 'quizmaster_sync_if_stale', maxAgeMs: 0 });
+    assert.equal(resLeft.skipped, true);
+    assert.equal(leftHarness.storage.quizmaster_sync.group, '');
   });
 
   test('Background SW record_attempt immediately unlocks a math-locked or user-locked answer proven wrong', async () => {

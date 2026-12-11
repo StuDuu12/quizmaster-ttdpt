@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "QuizMaster - Trợ lý Trích xuất & Luyện tập Tự động",
-  "version": "3.4.7",
+  "version": "3.4.8",
   "description": "Tự động trích xuất ngân hàng câu hỏi & đáp án đúng từ trang kết quả, đối chiếu và tự động điền/gợi ý đáp án khi luyện tập thi.",
   "permissions": [
     "storage",

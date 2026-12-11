@@ -1469,6 +1469,9 @@
       }
       captureSubmittedScoreIfAny().catch(() => {});
       initRunnerBridge().catch(() => {});
+      if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
+        chrome.runtime.sendMessage({ type: "quizmaster_sync_if_stale", maxAgeMs: 25000 }).catch(() => {});
+      }
     });
   }
 

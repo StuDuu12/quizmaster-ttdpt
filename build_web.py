@@ -87,9 +87,9 @@ web_cfg_obj = {'url': url.rstrip('/'), 'anonKey': key}
 if default_group:
     web_cfg_obj['defaultGroup'] = str(default_group).strip()
     web_cfg_obj['defaultRole'] = str(default_role or 'viewer').strip()
-ext_cfg_obj = {'url': url.rstrip('/'), 'anonKey': key}
+ext_cfg_obj = dict(web_cfg_obj)
 (out / 'config.js').write_text('globalThis.QM_WEB_CONFIG = ' + json.dumps(web_cfg_obj) + ';\n', encoding='utf-8')
-(root / 'extension' / 'config.js').write_text('globalThis.QM_WEB_CONFIG = ' + json.dumps(ext_cfg_obj) + ';\n', encoding='utf-8')   # extension giữ nhóm cục bộ/chủ kho riêng
+(root / 'extension' / 'config.js').write_text('globalThis.QM_WEB_CONFIG = ' + json.dumps(ext_cfg_obj) + ';\n', encoding='utf-8')   # đồng bộ cả Chrome và Brave vào cùng Kho nhóm mặc định
 # Không đóng gói dữ liệu: trang chỉ hiện Kho sau khi nhập đúng mã nhóm.
 (out / 'question_bank.json').write_text('[]', encoding='utf-8')
 (out / 'raw_question_bank.json').write_text('[]', encoding='utf-8')

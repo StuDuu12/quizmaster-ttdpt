@@ -142,7 +142,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     let swReloaded = false;
     const reloadOnSwUpdate = ver => {
       if (swReloaded) return;
-      const tag = String(ver || 'v3.4.7');
+      const tag = String(ver || 'v3.4.8');
       try {
         if (sessionStorage.getItem('qm_sw_reloaded') === tag) return;
         sessionStorage.setItem('qm_sw_reloaded', tag);
@@ -151,7 +151,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       location.reload();
     };
     navigator.serviceWorker.addEventListener?.('controllerchange', () => {
-      if (hadController) reloadOnSwUpdate('v3.4.7');
+      if (hadController) reloadOnSwUpdate('v3.4.8');
     });
     navigator.serviceWorker.addEventListener?.('message', ev => {
       if (ev.data?.type === 'QUIZMASTER_SW_UPDATED') reloadOnSwUpdate(ev.data.version);
@@ -2566,7 +2566,29 @@ document.addEventListener("DOMContentLoaded", async () => {
       dragged = null;
     });
     if (extStore) chrome.storage.onChanged.addListener((changes, area) => {
-      const next = area === 'local' && changes[AI.ANSWERS_KEY]?.newValue;
+      if (area !== 'local') return;
+      const delKey = window.QuizSync?.DELETED_KEY || 'quizmaster_deleted';
+      let extraChanged = false;
+      const touchedExtra = [];
+      if (changes[delKey]?.newValue) {
+        const nextDel = changes[delKey].newValue;
+        for (const k of new Set([...Object.keys(khoDeleted), ...Object.keys(nextDel)])) {
+          if (Boolean(khoDeleted[k]?.deleted) !== Boolean(nextDel[k]?.deleted)) touchedExtra.push(k);
+        }
+        khoDeleted = nextDel;
+        extraChanged = touchedExtra.length > 0;
+      }
+      if (changes.quizmaster_bits?.newValue) {
+        topicNames = { ...topicNames, ...changes.quizmaster_bits.newValue };
+        extraChanged = true;
+      }
+      if (extraChanged) {
+        updateInventory();
+        refreshTopicFilterOptions();
+        markSearchIndexDirty();
+        applySurgicalBankUpdate(touchedExtra, { forceFull: !!changes.quizmaster_bits });
+      }
+      const next = changes[AI.ANSWERS_KEY]?.newValue;
       if (!next) return;
       const prevMap = aiDrafts || {};
       const now = Date.now();
@@ -4917,8 +4939,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     const loadState = async () => extStore ? (await chrome.storage.local.get(STATE))[STATE] : JSON.parse(localStorage.getItem(STATE) || 'null');
     const savedCfg = (await loadCfg()) || {};
     const hasJoinHash = /(?:^|[#&])join=/i.test(String(location.hash || ''));
-    const useDefaultPublic = !extStore && !hasJoinHash && !savedCfg.group && !savedCfg.leftDefault && S.GROUP_RE.test(preset.defaultGroup || '');
-    const upgradeDefaultEditor = !extStore && !hasJoinHash
+    const useDefaultPublic = !hasJoinHash && !savedCfg.group && !savedCfg.leftDefault && S.GROUP_RE.test(preset.defaultGroup || '');
+    const upgradeDefaultEditor = !hasJoinHash
       && savedCfg.group === preset.defaultGroup
       && savedCfg.role === 'viewer'
       && !savedCfg.explicitViewer
@@ -4938,6 +4960,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       cfg.enabled = true;
       cfg.joinedViaInvite = true;
       cfg.role = preset.defaultRole || 'editor';
+      saveCfg(cfg).catch(() => {});
     } else if (upgradeDefaultEditor) {
       cfg.role = 'editor';
       saveCfg({ ...cfg, role: 'editor' }).catch(() => {});
@@ -5148,7 +5171,17 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (raw.length || bank.length) await chrome.runtime.sendMessage({ type: 'quizmaster_adopt', raw, bank });
     }
     async function runNow(reset = false) {
-      if (extStore) { await adoptLocal(); return chrome.runtime.sendMessage({ type: 'quizmaster_sync_now', reset }); }
+      if (extStore) {
+        await adoptLocal();
+        const res = await chrome.runtime.sendMessage({ type: 'quizmaster_sync_now', reset });
+        if (res?.ok && (reset || (res.newQuestions || 0) > 0 || (res.newDocs || 0) > 0 || (rawBank.length === 0 && (res.local || 0) > 0))) {
+          await initSyllabus();
+          await initData();
+          if (currentView === 'bank') renderBankExplorer({ animate: false });
+          if (currentView === 'docs') renderSyllabusView();
+        }
+        return res;
+      }
       if (reset) await webStore.setState({});
       if (running) return running;
       running = (async () => {
@@ -5162,12 +5195,6 @@ document.addEventListener("DOMContentLoaded", async () => {
       updateLiveStatusPill({ dot: 'is-syncing', text: 'Đang đồng bộ', sub: '...' });
       const res = await runNow(reset);
       if (!res?.ok) detail(res?.error || 'Không đồng bộ được.');
-      if (extStore && (reset || (res?.newQuestions || 0) > 0 || (res?.newDocs || 0) > 0)) {
-        await initSyllabus();
-        await initData();
-        if (currentView === 'bank') renderBankExplorer({ animate: false });
-        if (currentView === 'docs') renderSyllabusView();
-      }
       paint();
     }
     scheduleWebSync = (ms = 800) => { if (extStore || !read().enabled || S.validate(read())) return; clearTimeout(webSyncTimer); webSyncTimer = setTimeout(() => runNow().then(paint), ms); };
@@ -5407,7 +5434,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     $('kho-create-group')?.addEventListener('click', () => createNewGroupCode({ noteEl: $('kho-join-note') }));
     const openDefBtn = $('kho-open-default');
     if (openDefBtn) {
-      openDefBtn.hidden = extStore || !S.GROUP_RE.test(preset.defaultGroup || '');
+      openDefBtn.hidden = !S.GROUP_RE.test(preset.defaultGroup || '');
       openDefBtn.addEventListener('click', async () => {
         if (!S.GROUP_RE.test(preset.defaultGroup || '')) return;
         joinedViaInvite = true;
@@ -5427,7 +5454,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     refreshRealtime();
     setInterval(() => { refreshTotpWidget().catch(() => {}); }, 1000);
     if (cfg.enabled) {
-      const needFullPull = !extStore && rawBank.length === 0 && questionBank.length === 0;
+      const needFullPull = rawBank.length === 0 && questionBank.length === 0;
       if (useDefaultPublic || needFullPull) {
         updateLiveStatusPill({ dot: 'is-syncing', text: 'Đang tải Kho', sub: '...' });
         detail('Đang tải Kho câu hỏi mặc định từ máy chủ...');
@@ -6535,7 +6562,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       { category: 'Công cụ', title: 'Xem Thống kê độ phủ, 417-Tile & Kế hoạch thi', subtitle: 'Độ phủ chủ đề, đồng thuận AI, bản đồ 417 câu', run: () => openAnalyticsDashboard() },
       { category: 'Công cụ', title: 'Kiểm tra sức khỏe & Sao lưu 5 mốc (SHA-256)', subtitle: 'Supabase, Telemetry, bộ nhớ ảnh, khôi phục nhanh', run: () => openHealthBackupModal() },
       { category: 'Công cụ', title: 'Mở Hướng dẫn nhanh 4 bước (Onboarding)', run: () => UI?.openOnboardingModal?.() },
-      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.7', run: () => UI?.openChangelogModal?.('3.4.7') },
+      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.8', run: () => UI?.openChangelogModal?.('3.4.8') },
       { category: 'Công cụ', title: 'Thu gọn / mở rộng thanh bộ lọc bên trái', shortcut: '[', run: () => UI?.display?.toggleSidebar?.() },
       { category: 'Công cụ', title: 'Đổi giao diện Sáng / Tối / Giấy ấm', subtitle: `Hiện tại: ${UI?.theme?.label?.() || 'Sáng'}`, run: () => UI?.theme?.cycle?.() },
       { category: 'Công cụ', title: 'Đổi mật độ thẻ: Thoáng / Gọn', subtitle: `Hiện tại: ${UI?.display?.get?.().density === 'compact' ? 'Gọn' : 'Thoáng'}`, run: () => UI?.display?.setDensity?.(UI.display.get().density === 'compact' ? 'comfortable' : 'compact') },
@@ -6794,7 +6821,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById('btn-header-projector')?.addEventListener('click', () => { closeTools(); openProjectorForKho(); });
     document.getElementById('btn-header-shortcuts')?.addEventListener('click', () => { closeTools(); UI.openShortcutsModal(); });
     document.getElementById('btn-header-onboarding')?.addEventListener('click', () => { closeTools(); UI.openOnboardingModal?.(); });
-    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.7'); });
+    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.8'); });
     document.getElementById('kho-focus-triage')?.addEventListener('click', () => openFocusTriage(0));
     document.getElementById('kho-add-question')?.addEventListener('click', () => openManualQuestionModal(null));
     document.getElementById('kho-dedup-btn')?.addEventListener('click', () => openNearDuplicateModal());
@@ -7213,14 +7240,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     window.addEventListener('hashchange', () => { handleHashDeepLink().catch(() => {}); });
     handleHashDeepLink().catch(() => {});
 
-    // 5. One-time What's New (v3.4.7) check
+    // 5. One-time What's New (v3.4.8) check
     try {
       const seen = localStorage.getItem('qm_changelog_seen');
-      if (seen && seen !== '3.4.7' && UI?.openChangelogModal) {
+      if (seen && seen !== '3.4.8' && UI?.openChangelogModal) {
         // Show only for upgrading users who already used an earlier version
-        UI.openChangelogModal('3.4.7');
+        UI.openChangelogModal('3.4.8');
       } else if (!seen) {
-        localStorage.setItem('qm_changelog_seen', '3.4.7');
+        localStorage.setItem('qm_changelog_seen', '3.4.8');
       }
     } catch {}
     initRunnerMonitorUI();
@@ -7284,7 +7311,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             ok: false,
             staleSw: isStale,
             error: isStale
-              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.7). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
+              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.8). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
               : msg
           };
         });
@@ -7555,7 +7582,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       } else if (connected) {
         connPill.className = 'qm-runner-conn-pill is-connected';
         connPill.textContent = extStore
-          ? (runnerSwVerified ? 'Extension v3.4.7 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
+          ? (runnerSwVerified ? 'Extension v3.4.8 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
           : `Vercel ↔ Extension${runnerBridgeVersion ? ' v' + runnerBridgeVersion : ''} · Tự động đầy đủ`;
       } else {
         connPill.className = 'qm-runner-conn-pill is-connected';

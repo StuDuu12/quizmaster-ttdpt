@@ -6420,6 +6420,9 @@
 
   /* --- In-App What's New Changelog Modal --- */
   const CHANGELOG_ENTRIES = {
+    '3.4.8': [
+      { group: 'Tự động đồng bộ giữa Chrome, Brave và Web Vercel', items: ['Nhúng sẵn thông tin Kho nhóm mặc định vào cấu hình Extension (extension/config.js) để khi cài trên Chrome, Brave hoặc hồ sơ trình duyệt mới tự động kết nối & đồng bộ ngay ở chế độ cộng tác mà không cần nhập mã nhóm thủ công', 'Bổ sung tự động đồng bộ nền khi vừa mở trình duyệt (onStartup), ngay sau khi cài/cập nhật Extension (onInstalled), mỗi khi mở trang learning2ne1.com quá 25 giây chưa kéo delta và rút chu kỳ quét nền xuống 1 phút', 'Cho phép trang Kho của Extension tự động kết nối nhóm mặc định, tải đầy đủ Kho khi bộ nhớ trống và tự làm mới giao diện ngay sau khi đồng bộ delta hoặc WebSocket mà không cần bấm F5'] }
+    ],
     '3.4.7': [
       { group: 'Bỏ chốt ngay lập tức khi đáp án bị chứng minh Sai hoặc mâu thuẫn điểm %', items: ['Gỡ điều kiện bỏ qua provenBy=math khi đối chiếu danh sách chứng minh Sai: bất kỳ đáp án nào bị điểm % chứng minh Sai (kể cả đã chốt thủ công hay từng được suy luận %) đều bị bỏ chốt ngay lập tức, xóa trạng thái chứng minh đúng cũ và đồng bộ lên Kho nhóm', 'Nâng cấp bộ giải hệ điểm % sang lan truyền sóng đồng thời (ưu tiên lượt 100%/0%) kèm phát hiện mâu thuẫn trực tiếp giữa các lượt điểm %: nếu cùng một đáp án vừa bị suy ra Đúng vừa bị suy ra Sai sẽ lập tức đưa vào diện mâu thuẫn và bỏ chốt thay vì hiển thị 2 thanh Đúng/Sai trái ngược nhau', 'Tự động rà soát & sửa ngay các thẻ cũ đang bị kẹt vừa Đã chốt vừa Chứng minh Sai ngay khi mở Web Vercel, nạp lại Extension hoặc kéo đồng bộ Supabase; đồng thời chặn chốt nhầm các đáp án đã bị chứng minh Sai'] }
     ],
@@ -6495,10 +6498,10 @@
 
   let activeChangelog = null;
 
-  function openChangelogModal(version = '3.4.7', opts = {}) {
+  function openChangelogModal(version = '3.4.8', opts = {}) {
     if (!hasDom()) return null;
     if (activeChangelog) activeChangelog.close();
-    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.7'];
+    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.8'];
 
     const backdrop = document.createElement('div');
     backdrop.className = 'qm-modal-backdrop';

@@ -81,18 +81,30 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     return true;
   }
   if (message?.type === 'quizmaster_sync_now') { runSync(true, message.reset).then(respond); return true; }
+  if (message?.type === 'quizmaster_sync_if_stale') {
+    syncIfStale(Number(message.maxAgeMs) || 25000)
+      .then(respond)
+      .catch(error => respond({ ok: false, error: String(error.message || error) }));
+    return true;
+  }
   if (message?.type === 'quizmaster_totp_publish') {
-    chrome.storage.local.get(QuizSync.SETTINGS_KEY).then(d => QuizSync.publishInvite({ ...d[QuizSync.SETTINGS_KEY], ...(globalThis.QM_WEB_CONFIG || {}) }, Date.now(), message.prevCode || '', (u, o) => fetch(u, o)))
+    chrome.storage.local.get(QuizSync.SETTINGS_KEY)
+      .then(d => resolveEffectiveSyncSettings(d[QuizSync.SETTINGS_KEY], { persist: false }))
+      .then(cfg => QuizSync.publishInvite(cfg, Date.now(), message.prevCode || '', (u, o) => fetch(u, o)))
       .then(info => respond({ ok: true, info })).catch(error => respond({ ok: false, error: String(error.message || error) }));
     return true;
   }
   if (message?.type === 'quizmaster_totp_redeem') {
-    chrome.storage.local.get(QuizSync.SETTINGS_KEY).then(d => QuizSync.redeemInvite({ ...d[QuizSync.SETTINGS_KEY], ...(globalThis.QM_WEB_CONFIG || {}) }, message.code, Date.now(), (u, o) => fetch(u, o)))
+    chrome.storage.local.get(QuizSync.SETTINGS_KEY)
+      .then(d => resolveEffectiveSyncSettings(d[QuizSync.SETTINGS_KEY], { persist: false }))
+      .then(cfg => QuizSync.redeemInvite(cfg, message.code, Date.now(), (u, o) => fetch(u, o)))
       .then(res => respond({ ok: true, ...res })).catch(error => respond({ ok: false, error: String(error.message || error) }));
     return true;
   }
   if (message?.type === 'quizmaster_sync_check') {
-    chrome.storage.local.get(QuizSync.SETTINGS_KEY).then(d => QuizSync.check({ ...d[QuizSync.SETTINGS_KEY], ...(globalThis.QM_WEB_CONFIG || {}), enabled: true }, (u, o) => fetch(u, o)))
+    chrome.storage.local.get(QuizSync.SETTINGS_KEY)
+      .then(d => resolveEffectiveSyncSettings(d[QuizSync.SETTINGS_KEY], { persist: false }))
+      .then(cfg => QuizSync.check({ ...cfg, enabled: true }, (u, o) => fetch(u, o)))
       .then(() => respond({ ok: true })).catch(error => respond({ ok: false, error: String(error.message || error) }));
     return true;
   }
@@ -362,6 +374,10 @@ chrome.runtime?.onInstalled?.addListener(() => {
   queued(() => recomputeDeduction())
     .then(res => { if (res?.newlyUnlocked || res?.newlyFlaggedWrong || res?.newlyLocked) scheduleSync(1500); })
     .catch(() => {});
+  syncIfStale(0).catch(() => {});
+});
+chrome.runtime?.onStartup?.addListener(() => {
+  syncIfStale(0).catch(() => {});
 });
 
 chrome.contextMenus?.onClicked?.addListener((info, tab) => {
@@ -606,8 +622,7 @@ async function restoreBackupSnapshot(message) {
 
 async function runHealthCheck() {
   const d = await chrome.storage.local.get([QuizSync.SETTINGS_KEY, 'quizmaster_raw_bank', 'quizmaster_bank', QuizAI.ANSWERS_KEY]);
-  const saved = d[QuizSync.SETTINGS_KEY];
-  const settings = saved ? { ...saved, ...(globalThis.QM_WEB_CONFIG || {}) } : { ...(globalThis.QM_WEB_CONFIG || {}), enabled: false };
+  const settings = await resolveEffectiveSyncSettings(d[QuizSync.SETTINGS_KEY], { persist: false });
   const [sync, images, dbStats] = await Promise.all([
     QuizSync.healthCheck(settings, syncStore, (u, o) => fetch(u, o)),
     QuizDB.listImageStats(),
@@ -1068,8 +1083,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.7';
-      return { ok: true, runnerApiVersion: '3.4.7', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.8';
+      return { ok: true, runnerApiVersion: '3.4.8', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 
@@ -1114,8 +1129,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.7';
-      return { ok: true, runnerApiVersion: '3.4.7', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.8';
+      return { ok: true, runnerApiVersion: '3.4.8', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 
@@ -1740,14 +1755,50 @@ const syncStore = {
     }
   })
 };
+async function resolveEffectiveSyncSettings(saved, { persist = false } = {}) {
+  const preset = globalThis.QM_WEB_CONFIG || {};
+  const presetUrl = preset.url || '';
+  const presetKey = preset.anonKey || '';
+  if (!saved?.group && !saved?.leftDefault && QuizSync.GROUP_RE.test(preset.defaultGroup || '')) {
+    const next = {
+      url: presetUrl,
+      anonKey: presetKey,
+      group: preset.defaultGroup,
+      enabled: true,
+      joinedViaInvite: true,
+      role: preset.defaultRole || 'editor',
+      explicitViewer: false,
+      leftDefault: false,
+      handle: saved?.handle || ''
+    };
+    if (persist) {
+      await chrome.storage.local.set({ [QuizSync.SETTINGS_KEY]: next }).catch(() => {});
+    }
+    return next;
+  }
+  if (saved?.group) {
+    const next = {
+      ...saved,
+      ...(presetUrl ? { url: presetUrl, anonKey: presetKey } : {})
+    };
+    if (saved.group === preset.defaultGroup && saved.role === 'viewer' && !saved.explicitViewer && preset.defaultRole === 'editor') {
+      next.role = 'editor';
+      if (persist) {
+        await chrome.storage.local.set({ [QuizSync.SETTINGS_KEY]: next }).catch(() => {});
+      }
+    }
+    return next;
+  }
+  return { ...(presetUrl ? { url: presetUrl, anonKey: presetKey } : {}), enabled: false };
+}
+
 let syncing = null, syncTimer = null;
 function runSync(force, reset) {
   if (syncing) return syncing;
   syncing = (async () => {
     if (reset) await syncStore.setState({});
     const saved = (await chrome.storage.local.get(QuizSync.SETTINGS_KEY))[QuizSync.SETTINGS_KEY];
-    // URL + khóa công khai nhúng sẵn (extension/config.js) luôn thắng cài đặt cũ trong bộ nhớ.
-    const settings = saved && { ...saved, ...(globalThis.QM_WEB_CONFIG || {}) };
+    const settings = await resolveEffectiveSyncSettings(saved, { persist: true });
     if (!settings?.enabled) return { ok: false, skipped: true, error: 'Chưa bật đồng bộ nhóm.' };
     try { return { ok: true, ...(await QuizSync.run(settings, syncStore, (u, o) => fetch(u, o))) }; }
     catch (error) {
@@ -1758,7 +1809,21 @@ function runSync(force, reset) {
   })().finally(() => { syncing = null; });
   return syncing;
 }
+async function syncIfStale(maxAgeMs = 25000) {
+  const [st, d] = await Promise.all([
+    syncStore.getState(),
+    chrome.storage.local.get(['quizmaster_raw_bank', 'quizmaster_bank'])
+  ]);
+  const lastAt = Date.parse(st?.last?.at || '') || 0;
+  const emptyLocal = !Object.keys(d.quizmaster_raw_bank || {}).length && !Object.keys(d.quizmaster_bank || {}).length;
+  if (emptyLocal || !lastAt || (Date.now() - lastAt) >= maxAgeMs) {
+    return runSync(false, emptyLocal);
+  }
+  return { ok: true, fresh: true };
+}
 // Gộp nhiều thay đổi liên tiếp thành một lần đồng bộ.
 function scheduleSync(ms = 800) { clearTimeout(syncTimer); syncTimer = setTimeout(() => runSync(), ms); }
-chrome.alarms?.get('qm-sync').then(a => { if (!a) chrome.alarms.create('qm-sync', { periodInMinutes: 2 }); });
+chrome.alarms?.get('qm-sync').then(a => {
+  if (!a || a.periodInMinutes > 1) chrome.alarms.create('qm-sync', { periodInMinutes: 1 });
+});
 chrome.alarms?.onAlarm.addListener(a => { if (a.name === 'qm-sync') runSync(); });
