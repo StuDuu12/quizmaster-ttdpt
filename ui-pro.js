@@ -6420,6 +6420,9 @@
 
   /* --- In-App What's New Changelog Modal --- */
   const CHANGELOG_ENTRIES = {
+    '3.4.15': [
+      { group: 'Gan badge "Cau sai" rieng khi chung minh chac chan 100% dap an sai (khong phong doan)', items: ['Phan biet ro rang giua "Cau sai | Chac chan 100%" (chung minh bang diem % tu LMS) voi "Can kiem tra" (AI nghi ngo, do tin cay thap hoac mau thuan) tren ca bang doi chieu HUD, nhan tung cau tren luyentap.php, man hinh Chay 3 Topic va Kho cau hoi', 'Bo sung badge "Cau sai", nhan trang thai "CAU SAI" va bo loc "Cau sai (100%)" ben trong Kho cau hoi de xu ly nhanh cac cau bi cham sai'] }
+    ],
     '3.4.14': [
       { group: 'Nut Bo chon cac cau da chot de kiem tra rieng cac cau dap an tam', items: ['Them nut "Bo chon cac cau da chot" ngay tren bang doi chieu QuizMaster trong trang luyentap.php', 'Tu dong xoa lua chon tren bai lam cua tat ca cac cau Da chot / Da chung minh (ca 4 dang Trac nghiem, Noi cot, Sap xep, Dien tu), chi giu lai cac cau Dap an tam dang chon de nop bai kiem tra chinh xac xem dap an tam co sai that khong', 'Tu dong cap nhat ban chup bai lam de khi nop 0% (hoac X%) bo suy luan loai tru hoac chung minh dung ngay lap tuc cho rieng nhom cau dap an tam'] }
     ],
@@ -6516,10 +6519,10 @@
 
   let activeChangelog = null;
 
-  function openChangelogModal(version = '3.4.14', opts = {}) {
+  function openChangelogModal(version = '3.4.15', opts = {}) {
     if (!hasDom()) return null;
     if (activeChangelog) activeChangelog.close();
-    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.14'];
+    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.15'];
 
     const backdrop = document.createElement('div');
     backdrop.className = 'qm-modal-backdrop';

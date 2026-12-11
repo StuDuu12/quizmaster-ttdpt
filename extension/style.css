@@ -4221,6 +4221,19 @@ mark.qm-hl.is-active {
   color: var(--warning);
 }
 
+.qm-wrong-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--danger);
+  border: 1px solid var(--danger);
+  color: #ffffff;
+  letter-spacing: 0.01em;
+}
+
 .qm-compact-ans-text {
   display: -webkit-box;
   -webkit-line-clamp: 2;

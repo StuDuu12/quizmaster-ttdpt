@@ -46,10 +46,10 @@ function loadPopupBundle() {
   return ctx;
 }
 
-test('manifest is MV3-clean v3.4.14 with tabs, sidePanel, contextMenus, notifications, web-bridge, and commands alongside Nordic popup.html', () => {
+test('manifest is MV3-clean v3.4.15 with tabs, sidePanel, contextMenus, notifications, web-bridge, and commands alongside Nordic popup.html', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '3.4.14');
+  assert.equal(manifest.version, '3.4.15');
   assert.ok(manifest.background?.service_worker);
   assert.ok(Array.isArray(manifest.content_scripts) && manifest.content_scripts.length >= 2);
   for (const perm of ['storage', 'tabs', 'activeTab', 'alarms', 'sidePanel', 'contextMenus', 'notifications']) {
@@ -80,7 +80,7 @@ test('manifest is MV3-clean v3.4.14 with tabs, sidePanel, contextMenus, notifica
   assert.ok(manifest.commands?.['open-sidepanel'], 'Missing open-sidepanel command');
 
   const popupHtml = fs.readFileSync(path.join(extDir, 'popup.html'), 'utf8');
-  assert.match(popupHtml, />v3\.4\.14</);
+  assert.match(popupHtml, />v3\.4\.15</);
   assert.match(popupHtml, /id="btn-open-runner"/);
   assert.match(popupHtml, /class="qm-brand-hairline"/);
   assert.match(popupHtml, /stroke="#FFFFFF"/);
@@ -478,23 +478,27 @@ test('#9 4-tier Confidence Traffic-Light classifies green, blue, amber, and red 
   );
   assert.equal(aLowAgree.tier, 'amber');
 
-  // Red: critic disagree
+  // Red: critic disagree (guess, NOT 100% proven wrong)
   const rDisagree = classifyConfidence(
     theoryQ,
     { value: { choices: ['A'] }, by: 'claude', locked: false, verify: { verdict: 'disagree', confidence: 92, crossModel: true } },
     { verifier: V, deduction: {} }
   );
   assert.equal(rDisagree.tier, 'red');
+  assert.equal(Boolean(rDisagree.provenWrong), false);
+  assert.equal(rDisagree.label, 'Cần kiểm tra');
 
-  // Red: low confidence
+  // Red: low confidence (guess, NOT 100% proven wrong)
   const rLowConf = classifyConfidence(
     theoryQ,
     { value: { choices: ['A'] }, by: 'claude', locked: false, verify: { verdict: 'agree', confidence: 60, crossModel: true } },
     { verifier: V, deduction: {} }
   );
   assert.equal(rLowConf.tier, 'red');
+  assert.equal(Boolean(rLowConf.provenWrong), false);
+  assert.equal(rLowConf.label, 'Cần kiểm tra');
 
-  // Red: provenFalse match
+  // Red: provenFalse match -> 100% Câu sai badge
   const sigA = V.canonicalAnswer(theoryQ, { choices: ['A'] });
   const rWrong = classifyConfidence(
     theoryQ,
@@ -502,6 +506,19 @@ test('#9 4-tier Confidence Traffic-Light classifies green, blue, amber, and red 
     { verifier: V, deduction: { provenFalse: { [Q.keyOf(theoryQ)]: [{ sig: sigA, value: { choices: ['A'] } }] } } }
   );
   assert.equal(rWrong.tier, 'red');
+  assert.equal(rWrong.provenWrong, true);
+  assert.equal(rWrong.label, 'Câu sai');
+  assert.equal(rWrong.detail, 'Chắc chắn 100%');
+
+  // Red: conflicted ambiguity -> Cần kiểm tra (NOT Câu sai)
+  const rConflicted = classifyConfidence(
+    theoryQ,
+    { value: { choices: ['A'] }, by: 'claude', locked: false },
+    { verifier: V, deduction: { conflicted: { [Q.keyOf(theoryQ)]: [{ sig: sigA, reason: 'Mâu thuẫn' }] } } }
+  );
+  assert.equal(rConflicted.tier, 'red');
+  assert.equal(Boolean(rConflicted.provenWrong), false);
+  assert.equal(rConflicted.label, 'Cần kiểm tra');
   assert.ok(qKey);
 });
 

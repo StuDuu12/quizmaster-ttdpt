@@ -128,6 +128,8 @@
 .qm-tier-blue { background: var(--qm-accent-soft); border-color: var(--qm-accent-border); color: var(--qm-accent); }
 .qm-status-draft, .qm-tier-amber { background: var(--qm-warn-soft); border-color: var(--qm-warn-border); color: var(--qm-warn); }
 .qm-tier-red { background: var(--qm-danger-soft); border-color: var(--qm-danger-border); color: var(--qm-danger); }
+.qm-tier-wrong, .qm-inline-conf-badge.qm-tier-wrong { background: var(--qm-danger); border-color: var(--qm-danger); color: #ffffff; font-weight: 700; }
+.qm-tier-wrong .qm-dot-red { background: #ffffff; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35); }
 .qm-status-notfound, .qm-tier-none { background: var(--qm-bg-2); border-color: var(--qm-line); color: var(--qm-muted); }
 
 .qm-answer-text { padding: 10px 12px; border: 1px solid var(--qm-line); border-radius: 8px; background: var(--qm-bg-2); color: var(--qm-text); max-height: 220px; overflow: auto; }

@@ -43,12 +43,25 @@
     const conf = hasConf ? Number(ans.verify.confidence) : null;
     const disputed = !!(bankItem?.answerVariants?.length > 1) && !provenTrueMatch && ans.provenBy !== "math";
 
-    // Tier 4 (Red - Cần kiểm tra): proven wrong / conflict takes top priority
-    if (verdict === "proven_wrong" || provenFalseMatch || conflictedMatch) {
+    // Tier 4 (Red - Cần kiểm tra / Câu sai): 100% proven wrong gets explicit "Câu sai" badge; guesses/conflicts stay "Cần kiểm tra"
+    const isProvenWrong = !conflictedMatch && (verdict === "proven_wrong" || provenFalseMatch);
+    if (isProvenWrong) {
       return {
         tier: "red",
+        provenWrong: true,
+        label: "Câu sai",
+        detail: "Chắc chắn 100%",
+        pillClass: "qm-tier-red qm-tier-wrong",
+        dotClass: "qm-dot-red",
+        listClass: "qm-li-red"
+      };
+    }
+    if (conflictedMatch) {
+      return {
+        tier: "red",
+        provenWrong: false,
         label: "Cần kiểm tra",
-        detail: conflictedMatch ? "Mâu thuẫn %" : "Bị chấm sai",
+        detail: "Mâu thuẫn %",
         pillClass: "qm-tier-red",
         dotClass: "qm-dot-red",
         listClass: "qm-li-red"
@@ -211,7 +224,7 @@
           badge.setAttribute("role", "status");
           title.parentNode.insertBefore(badge, title.nextSibling);
         }
-        badge.className = `qm-inline-conf-badge qm-tier-${conf.tier}`;
+        badge.className = `qm-inline-conf-badge qm-tier-${conf.tier}${conf.provenWrong ? " qm-tier-wrong" : ""}`;
         badge.setAttribute("data-tier", conf.tier);
         badge.setAttribute("data-qm-sig", sig);
         badge.setAttribute("title", conf.detail ? `${conf.label} (${conf.detail})` : conf.label);
@@ -1349,7 +1362,7 @@
       const bankItem = bankItemFor(q);
       const ans = khoAnswerFor(q, bankItem);
       const conf = classifyConfidence(q, ans, { bankItem, deduction: khoDeduction });
-      if (ans?.locked || conf.tier === 'proven') {
+      if (ans?.locked || conf.tier === 'green') {
         lockedTotal++;
         if (clearPanelSelection(panels[i], q)) clearedCount++;
       }
