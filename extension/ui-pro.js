@@ -6420,6 +6420,9 @@
 
   /* --- In-App What's New Changelog Modal --- */
   const CHANGELOG_ENTRIES = {
+    '3.4.20': [
+      { group: 'Nang cap thuat toan toan hoc sau (RREF + Group Testing + 4 dang cau hoi)', items: ['Bo sung bo giai Khu Gauss toan phan (RREF tren Q) + siet can bien nhi phan {0, 1} trong verifier.js: chung minh them dap an tu to hop tuyen tinh 3-N phuong trinh (vi du x1 - x4 = 1 => x1=1, x4=0) ngay ca tren cum >18 bien ma SAT/ILP khong quet het', 'Nang cap planIsolationProbe len Kiem thu nhom thich ung (Adaptive Group Testing): khi co nhieu dap an do tin cay cao (>=80%), tu tinh co lo toi uu k* (2 neo 20% + 3-6 cau thu) de chung minh & chot nhieu cau trong 1 luot duy nhat (nhanh gap 3-6 lan, 0% rui ro khoa)', 'Tu dong uu tien Cau truc (Cascade Pivot) xuat hien trong nhieu phuong trinh chua giai de 1 lan do pha vo day chuyen nhieu cau cu', 'Bo sung bo sinh ung vien chua thu (generateUntriedCandidates) cho ca 4 dang cau hoi: Trac nghiem nhieu dap an (lang gieng Hamming-1 & to hop), Noi cot (hoan vi doi 1 cap), Sap xep (doi cho lien ke & cap), Dien tu (bien the dau cham/phay & bo don vi)'] }
+    ],
     '3.4.19': [
       { group: 'Che do Thu nghiem Do dap an chuan he thong (2 neo 20% + 1 thu, 0 rui ro khoa)', items: ['Tan dung luat khoa LMS (duoi 20% qua 3 lan lien tiep moi bi khoa): them thuat toan planIsolationProbe tu dong giu dung 2 cau da chung minh Dung (neo 20%) + 1 cau thu nghiem chua biet (de trong 7 cau con lai). Nop ra 30% = chung minh 100% DUNG & tu chot ngay; nop ra 20% = chung minh 100% SAI & tu loai tru, ket hop loai tru N-1 de chot dap an dung ma khong bao gio cham chuoi khoa <20%', 'Tu dong khoi tao an toan (0/1 neo + 1 thu) cho chu de moi chua du 2 cau neo va tu chuyen dien du bai khi chuoi >= 2/3 luot <20% de dat lai chuoi an toan', 'Them nut 1 cham "Do dap an he thong (2 neo + 1 thu)" ngay tren HUD trang luyentap.php va tuy chon "Do dap an he thong (2 neo 20% + 1 thu)" trong tab Chay 3 Topic de chay tu dong lien tuc 3 tab'] }
     ],
@@ -6531,10 +6534,10 @@
 
   let activeChangelog = null;
 
-  function openChangelogModal(version = '3.4.19', opts = {}) {
+  function openChangelogModal(version = '3.4.20', opts = {}) {
     if (!hasDom()) return null;
     if (activeChangelog) activeChangelog.close();
-    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.19'];
+    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.20'];
 
     const backdrop = document.createElement('div');
     backdrop.className = 'qm-modal-backdrop';

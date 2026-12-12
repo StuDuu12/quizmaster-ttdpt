@@ -373,6 +373,7 @@
     const maxComponentVars = Number.isFinite(options.maxComponentVars) ? Math.max(2, options.maxComponentVars) : 18;
     const maxNodes = Number.isFinite(options.maxNodes) ? Math.max(100, options.maxNodes) : 25000;
     const enableSat = options.enableSat !== false;
+    const enableRref = options.enableRref !== undefined ? options.enableRref !== false : enableSat;
 
     const truth = new Map();        // varId -> true | false
     const reasons = new Map();      // varId -> string
@@ -500,6 +501,7 @@
       });
     }
 
+    let rrefProvenCount = 0;
     let satProvenCount = 0;
     let satComponentsSolved = 0;
     let satSkippedLarge = 0;
@@ -813,6 +815,105 @@
           }
         }
       }
+
+      // Bước 5: Khử Gauss toàn phần (RREF trên Q) + Siết cận biến nhị phân {0, 1}
+      // Chạy thời gian đa thức O(m*n^2) để phá vỡ các cụm lớn (>18 biến vượt trần SAT/ILP) hoặc tổ hợp tuyến tính 3-N phương trình.
+      if (!changed && enableRref && reduced.length >= 2) {
+        const rrefIds = [];
+        const rrefIdx = new Map();
+        for (const r of reduced) {
+          for (const id of r.unknowns) {
+            if (!rrefIdx.has(id)) {
+              rrefIdx.set(id, rrefIds.length);
+              rrefIds.push(id);
+            }
+          }
+        }
+        const mRows = reduced.length;
+        const nCols = rrefIds.length;
+        if (mRows >= 2 && mRows <= 120 && nCols >= 2 && nCols <= 160) {
+          const mat = reduced.map(r => {
+            const row = new Float64Array(nCols + 1);
+            for (const id of r.unknowns) row[rrefIdx.get(id)] = 1;
+            row[nCols] = r.rem;
+            return row;
+          });
+          const EPS = 1e-9;
+          let pivotRow = 0;
+          for (let col = 0; col < nCols && pivotRow < mRows; col++) {
+            let best = pivotRow;
+            let bestAbs = Math.abs(mat[pivotRow][col]);
+            for (let r = pivotRow + 1; r < mRows; r++) {
+              const a = Math.abs(mat[r][col]);
+              if (a > bestAbs) { bestAbs = a; best = r; }
+            }
+            if (bestAbs < EPS) continue;
+            if (best !== pivotRow) {
+              const tmp = mat[pivotRow];
+              mat[pivotRow] = mat[best];
+              mat[best] = tmp;
+            }
+            const pv = mat[pivotRow];
+            const pvVal = pv[col];
+            for (let c = col; c <= nCols; c++) pv[c] /= pvVal;
+            for (let r = 0; r < mRows; r++) {
+              if (r === pivotRow) continue;
+              const factor = mat[r][col];
+              if (Math.abs(factor) < EPS) continue;
+              const row = mat[r];
+              for (let c = col; c <= nCols; c++) row[c] -= factor * pv[c];
+            }
+            pivotRow++;
+          }
+
+          const rrefTrue = new Map();
+          const rrefFalse = new Map();
+          for (let r = 0; r < pivotRow; r++) {
+            const row = mat[r];
+            let maxSum = 0;
+            let minSum = 0;
+            const nz = [];
+            let unstable = false;
+            for (let c = 0; c < nCols; c++) {
+              const v = row[c];
+              if (Math.abs(v) < 1e-7) continue;
+              if (Math.abs(v) > 1e6) { unstable = true; break; }
+              nz.push([c, v]);
+              if (v > 0) maxSum += v;
+              else minSum += v;
+            }
+            if (unstable || !nz.length || nz.length > 14) continue;
+            const rhs = row[nCols];
+            const hitMax = Math.abs(rhs - maxSum) < 1e-6;
+            const hitMin = Math.abs(rhs - minSum) < 1e-6;
+            if (!hitMax && !hitMin) continue;
+            const whyRref = `Chứng minh đại số tuyến tính (RREF ${nz.length} biến từ ${mRows} lượt điểm %)`;
+            for (const [c, v] of nz) {
+              const id = rrefIds[c];
+              const isTrue = hitMax ? (v > 0) : (v < 0);
+              if (isTrue) {
+                if (!rrefTrue.has(id)) rrefTrue.set(id, whyRref);
+              } else {
+                if (!rrefFalse.has(id)) rrefFalse.set(id, whyRref);
+              }
+            }
+          }
+          for (const [id, whyT] of rrefTrue.entries()) {
+            if (rrefFalse.has(id)) {
+              if (markConflict(id, whyT, rrefFalse.get(id))) changed = true;
+            } else if (setTruth(id, true, whyT, 2)) {
+              rrefProvenCount++;
+              changed = true;
+            }
+          }
+          for (const [id, whyF] of rrefFalse.entries()) {
+            if (!rrefTrue.has(id) && setTruth(id, false, whyF, 2)) {
+              rrefProvenCount++;
+              changed = true;
+            }
+          }
+        }
+      }
     }
 
     // Tổng hợp kết quả chứng minh, mâu thuẫn & độ nghi ngờ cho các câu chưa giải hết
@@ -886,6 +987,7 @@
         provenFalseCount: Object.values(provenFalse).reduce((n, arr) => n + arr.length, 0),
         conflictedCount: Object.values(conflicted).reduce((n, arr) => n + arr.length, 0),
         unresolvedCount: Object.keys(suspicion).length,
+        rrefProvenCount,
         satProvenCount,
         satComponentsSolved,
         satSkippedLarge,
@@ -3145,17 +3247,179 @@
   }
 
   /**
-   * Lập kế hoạch thử nghiệm cách ly (Isolated Oracle Probe) theo luật LMS:
-   * dưới 20% quá 3 lần liên tiếp mới bị khóa -> dùng 2 câu đã chứng minh Đúng (neo 20%)
-   * + 1 câu thử nghiệm chưa biết (để trống 7 câu còn lại):
-   *   - Nộp ra 30% -> 100% chứng minh ĐÚNG (tự chốt ngay)
-   *   - Nộp ra 20% -> 100% chứng minh SAI (tự loại trừ, không tăng chuỗi <20%)
+   * Sinh danh sách phương án ứng viên CHƯA BỊ LOẠI TRỪ cho cả 4 dạng câu hỏi:
+   * - Trắc nghiệm 1 đáp án: draft -> AI gợi ý -> công thức -> các phương án còn lại
+   * - Trắc nghiệm nhiều đáp án: draft -> láng giềng Hamming-1 -> các tổ hợp 2/3/1 phương án
+   * - Nối cột (match): draft -> AI gợi ý -> các phép hoán vị đổi 1 cặp cột B (transpositions)
+   * - Sắp xếp (sequences): draft -> AI gợi ý -> đổi chỗ liền kề (adjacent swaps) -> đổi 1 cặp
+   * - Điền từ (fill): draft -> AI gợi ý -> công thức -> biến thể định dạng số (dấu phẩy/chấm, bỏ đơn vị)
+   */
+  function generateUntriedCandidates(q, opts = {}) {
+    if (!q) return [];
+    const ans = opts.answer || null;
+    const elimSigs = opts.elimSigs instanceof Set
+      ? opts.elimSigs
+      : new Set((opts.provenFalse || []).map(w => w?.sig).filter(Boolean));
+    const conflictSigs = opts.conflictSigs instanceof Set
+      ? opts.conflictSigs
+      : new Set((opts.conflicted || []).map(c => c?.sig).filter(Boolean));
+    const maxCandidates = Math.max(1, Number(opts.maxCandidates) || 24);
+
+    const out = [];
+    const seen = new Set();
+    const pushIfUsable = (val, source, estProb) => {
+      if (!val || out.length >= maxCandidates) return false;
+      const sig = canonicalAnswer(q, val);
+      if (!sig || elimSigs.has(sig) || conflictSigs.has(sig) || seen.has(sig)) return false;
+      seen.add(sig);
+      out.push({ value: val, sig, source, estProb });
+      return true;
+    };
+
+    const qType = String(q.type || 'multiplechoice').toLowerCase();
+    const draftBaseProb = ans?.locked ? 0.92
+      : ans?.verify?.verdict === 'agree' ? Math.max(0.82, Math.min(0.95, (Number(ans.verify.confidence) || 85) / 100))
+      : ans?.verify?.verdict === 'disagree' ? 0.35
+      : 0.72;
+
+    if (ans?.value) {
+      pushIfUsable(ans.value, ans.locked ? 'manual_locked' : 'draft', draftBaseProb);
+    }
+    if (ans?.verify?.suggested) {
+      pushIfUsable(ans.verify.suggested, 'ai_suggested', 0.80);
+    }
+
+    const math = verifyMath(q, null);
+    if ((qType === 'multiplechoice' || qType === 'singlechoice') && Array.isArray(q.options) && q.options.length > 0) {
+      if (q.selectionMode !== 'multiple') {
+        if (math?.suggestedChoice && q.options.includes(math.suggestedChoice)) {
+          pushIfUsable({ choices: [math.suggestedChoice] }, 'math', 0.96);
+        }
+        for (const opt of q.options) {
+          pushIfUsable({ choices: [opt] }, 'next_option', 1 / Math.max(2, q.options.length));
+        }
+      } else {
+        // Multi-select: 1-bit Hamming neighbors around draft first, then size-2/3/1 subsets
+        const baseChoices = Array.isArray(ans?.value?.choices) ? ans.value.choices.filter(c => q.options.includes(c)) : [];
+        if (baseChoices.length) {
+          const baseSet = new Set(baseChoices);
+          for (const opt of q.options) {
+            const next = baseSet.has(opt)
+              ? baseChoices.filter(c => c !== opt)
+              : [...baseChoices, opt];
+            if (next.length >= 1) pushIfUsable({ choices: next }, 'subset_neighbor', 0.52);
+          }
+        }
+        if (q.options.length <= 6) {
+          const n = q.options.length;
+          const bySize = [[], [], [], [], [], [], []];
+          for (let mask = 1; mask < (1 << n); mask++) {
+            const subset = [];
+            for (let b = 0; b < n; b++) if (mask & (1 << b)) subset.push(q.options[b]);
+            if (subset.length < bySize.length) bySize[subset.length].push(subset);
+          }
+          for (const sz of [2, 3, 1, 4, 5, 6]) {
+            for (const sub of (bySize[sz] || [])) {
+              if (out.length >= maxCandidates) break;
+              pushIfUsable({ choices: sub }, 'subset_enum', 0.25);
+            }
+          }
+        }
+      }
+      return out;
+    }
+
+    if (qType === 'match' && Array.isArray(q.matchData?.colA) && Array.isArray(q.matchData?.colB)) {
+      const colA = q.matchData.colA;
+      const colB = q.matchData.colB;
+      const seedPairs = Array.isArray(ans?.value?.pairs) && ans.value.pairs.length === colA.length
+        ? ans.value.pairs.map(p => ({ a: String(p.a), b: String(p.b) }))
+        : (Array.isArray(ans?.verify?.suggested?.pairs) && ans.verify.suggested.pairs.length === colA.length
+            ? ans.verify.suggested.pairs.map(p => ({ a: String(p.a), b: String(p.b) }))
+            : colA.map((a, idx) => ({ a: String(a.key ?? a), b: String(colB[idx % colB.length]?.key ?? colB[idx % colB.length]) })));
+      pushIfUsable({ pairs: seedPairs }, 'match_seed', 0.40);
+      // 1-swap transpositions: fixing (n-2) pairs and swapping 2 column-B assignments
+      for (let i = 0; i < seedPairs.length; i++) {
+        for (let j = i + 1; j < seedPairs.length; j++) {
+          if (seedPairs[i].b === seedPairs[j].b) continue;
+          const swapped = seedPairs.map(p => ({ ...p }));
+          const tmp = swapped[i].b;
+          swapped[i].b = swapped[j].b;
+          swapped[j].b = tmp;
+          pushIfUsable({ pairs: swapped }, 'match_swap', 0.45);
+        }
+      }
+      return out;
+    }
+
+    if (qType === 'sequences') {
+      const baseSteps = Array.isArray(ans?.value?.order) && ans.value.order.length
+        ? [...ans.value.order]
+        : (Array.isArray(ans?.verify?.suggested?.order) && ans.verify.suggested.order.length
+            ? [...ans.verify.suggested.order]
+            : (Array.isArray(q.sequenceItems) ? [...q.sequenceItems] : (Array.isArray(q.steps) ? [...q.steps] : [])));
+      if (baseSteps.length >= 2) {
+        pushIfUsable({ order: baseSteps }, 'seq_seed', 0.40);
+        // Adjacent swaps first (most frequent AI ordering mistake)
+        for (let i = 0; i < baseSteps.length - 1; i++) {
+          const sw = [...baseSteps];
+          [sw[i], sw[i + 1]] = [sw[i + 1], sw[i]];
+          pushIfUsable({ order: sw }, 'seq_adjacent_swap', 0.48);
+        }
+        // General single pair swaps
+        for (let i = 0; i < baseSteps.length; i++) {
+          for (let j = i + 2; j < baseSteps.length; j++) {
+            const sw = [...baseSteps];
+            [sw[i], sw[j]] = [sw[j], sw[i]];
+            pushIfUsable({ order: sw }, 'seq_pair_swap', 0.35);
+          }
+        }
+      }
+      return out;
+    }
+
+    if (qType === 'fill') {
+      if (math?.display) {
+        pushIfUsable({ blanks: [String(math.display)] }, 'math', 0.94);
+      }
+      const seeds = [
+        ...(Array.isArray(ans?.value?.blanks) && ans.value.blanks.length === 1 ? [String(ans.value.blanks[0])] : []),
+        ...(math?.display ? [String(math.display)] : [])
+      ];
+      for (const raw of seeds) {
+        const s = String(raw || '').trim();
+        if (!s) continue;
+        const numMatch = s.match(/^([+-]?\d+(?:[.,]\d+)?)\s*(?:[a-zA-Z%µ/]+)?$/);
+        if (!numMatch) continue;
+        const pureNum = numMatch[1];
+        pushIfUsable({ blanks: [pureNum] }, 'fill_variant', 0.65);
+        if (pureNum.includes('.')) pushIfUsable({ blanks: [pureNum.replace('.', ',')] }, 'fill_variant', 0.62);
+        if (pureNum.includes(',')) pushIfUsable({ blanks: [pureNum.replace(',', '.')] }, 'fill_variant', 0.62);
+        const asFloat = Number(pureNum.replace(',', '.'));
+        if (Number.isFinite(asFloat) && !Number.isInteger(asFloat)) {
+          pushIfUsable({ blanks: [String(Math.round(asFloat))] }, 'fill_variant', 0.50);
+          pushIfUsable({ blanks: [asFloat.toFixed(1)] }, 'fill_variant', 0.50);
+          pushIfUsable({ blanks: [asFloat.toFixed(2)] }, 'fill_variant', 0.48);
+        }
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Lập kế hoạch thử nghiệm cách ly & kiểm thử nhóm tối ưu (Adaptive Group Testing + Isolated Oracle):
+   * - Tận dụng luật khóa LMS (< 20% quá 3 lần liên tiếp mới bị khóa) -> luôn giữ 2 câu neo đã chứng minh Đúng (sàn 20%)
+   * - Tự ưu tiên câu trục (Cascade Pivot xuất hiện trong nhiều phương trình chưa giải) và câu 2 phương án còn lại (1 phát chốt 100%)
+   * - Khi có >= 2 đáp án độ tin cậy cao (>= 80%), tự tính cỡ lô tối ưu k* (Group Testing) để chứng minh 3-6 câu trong 1 lượt duy nhất!
+   * - Tự sinh phương án chưa thử cho cả 4 dạng câu hỏi (Trắc nghiệm 1/nhiều, Nối cột hoán vị, Sắp xếp đổi chỗ, Điền từ biến thể số).
    */
   function planIsolationProbe(questions = [], opts = {}) {
     const list = Array.isArray(questions) ? questions : [];
     const total = list.length || 10;
     const answersByKey = opts.answersByKey || {};
     const deduction = opts.deduction || {};
+    const attempts = Array.isArray(opts.attempts) ? opts.attempts : [];
+    const strategy = String(opts.strategy || 'adaptive').toLowerCase();
     const lockoutFailCount = Math.max(0, Number(opts.lockoutFailCount) || 0);
     const keyOfFn = typeof opts.keyOf === 'function'
       ? opts.keyOf
@@ -3166,6 +3430,26 @@
     const provenTrue = deduction?.provenTrue || {};
     const provenFalse = deduction?.provenFalse || {};
     const conflicted = deduction?.conflicted || {};
+
+    // Đếm bậc liên kết phương trình chưa giải (Cascade Degree) cho từng câu hỏi từ lịch sử attempts
+    const cascadeDegreeByKey = new Map();
+    for (const att of attempts) {
+      if (!att || !Array.isArray(att.items)) continue;
+      let hasUnresolved = false;
+      const keysInAtt = new Set();
+      for (const it of att.items) {
+        if (!it?.key || !it?.sig) continue;
+        if (provenTrue[it.key]?.sig === it.sig) continue;
+        if ((provenFalse[it.key] || []).some(w => w?.sig === it.sig)) continue;
+        hasUnresolved = true;
+        keysInAtt.add(it.key);
+      }
+      if (hasUnresolved && keysInAtt.size >= 2) {
+        for (const k of keysInAtt) {
+          cascadeDegreeByKey.set(k, (cascadeDegreeByKey.get(k) || 0) + 1);
+        }
+      }
+    }
 
     const goldAnchors = [];
     const candidates = [];
@@ -3199,57 +3483,43 @@
         continue;
       }
 
+      const untried = generateUntriedCandidates(q, { answer: ans, elimSigs, conflictSigs, maxCandidates: 16 });
+      if (!untried.length) continue;
+
+      const best = untried[0];
+      allBestByIdx[i] = best.value;
+
       const qType = String(q.type || 'multiplechoice').toLowerCase();
       const isSingleMc = (qType === 'multiplechoice' || qType === 'singlechoice')
         && q.selectionMode !== 'multiple'
         && Array.isArray(q.options)
         && q.options.length > 0;
-      const remainingMcOpts = isSingleMc
-        ? q.options.filter(opt => Boolean(isUsable({ choices: [opt] })))
-        : [];
+      const remainingOptions = isSingleMc
+        ? q.options.filter(opt => Boolean(isUsable({ choices: [opt] }))).length
+        : null;
+      const cascadeDeg = cascadeDegreeByKey.get(key) || 0;
 
-      let pickedVal = null;
-      let source = '';
-      if (ans?.value && isUsable(ans.value)) {
-        pickedVal = ans.value;
-        source = ans.locked ? 'manual_locked' : 'draft';
-      } else if (ans?.verify?.suggested && isUsable(ans.verify.suggested)) {
-        pickedVal = ans.verify.suggested;
-        source = 'ai_suggested';
-      } else if (isSingleMc && remainingMcOpts.length > 0) {
-        const math = verifyMath(q, null);
-        if (math?.suggestedChoice && remainingMcOpts.includes(math.suggestedChoice)) {
-          pickedVal = { choices: [math.suggestedChoice] };
-          source = 'math';
-        } else {
-          pickedVal = { choices: [remainingMcOpts[0]] };
-          source = 'next_option';
-        }
-      } else if (qType === 'fill') {
-        const math = verifyMath(q, null);
-        if (math?.display && isUsable({ blanks: [String(math.display)] })) {
-          pickedVal = { blanks: [String(math.display)] };
-          source = 'math';
-        }
-      }
+      let priority = 50;
+      if (isSingleMc && remainingOptions === 2) priority = 100;
+      else if (best.source === 'manual_locked') priority = 92;
+      else if (best.source === 'math') priority = 88;
+      else if (best.source === 'draft' || best.source === 'ai_suggested') priority = 80;
+      else if (isSingleMc && remainingOptions > 0) priority = 70 - Math.min(10, remainingOptions);
+      else if (best.source === 'subset_neighbor' || best.source === 'match_swap' || best.source === 'seq_adjacent_swap' || best.source === 'fill_variant') priority = 64;
+      priority += Math.min(45, cascadeDeg * 15);
 
-      if (pickedVal) {
-        allBestByIdx[i] = pickedVal;
-        let priority = 50;
-        if (isSingleMc && remainingMcOpts.length === 2) priority = 100;
-        else if (source === 'manual_locked') priority = 92;
-        else if (source === 'math') priority = 88;
-        else if (source === 'draft' || source === 'ai_suggested') priority = 80;
-        else if (isSingleMc && remainingMcOpts.length > 0) priority = 70 - Math.min(10, remainingMcOpts.length);
-        candidates.push({
-          index: i,
-          key,
-          value: pickedVal,
-          source,
-          remainingOptions: isSingleMc ? remainingMcOpts.length : null,
-          priority
-        });
-      }
+      candidates.push({
+        index: i,
+        key,
+        value: best.value,
+        sig: best.sig,
+        source: best.source,
+        estProb: best.estProb,
+        remainingOptions,
+        cascadeDeg,
+        untriedCount: untried.length,
+        priority
+      });
     }
 
     candidates.sort((a, b) => (b.priority - a.priority) || (a.index - b.index));
@@ -3258,8 +3528,10 @@
     let mode = 'all_proven';
     let anchors = [];
     let target = null;
+    let targets = [];
     let minExpectedPct = 0;
     let truePct = 100;
+    let expectedGain = 0;
     let summary = '';
 
     if (!candidates.length) {
@@ -3270,28 +3542,78 @@
       truePct = minExpectedPct;
       summary = `Toàn bộ ${goldAnchors.length}/${total} câu trên trang đã được chứng minh -> điền đủ bài.`;
     } else if (goldAnchors.length >= 2) {
-      mode = 'isolated_safe';
       anchors = goldAnchors.slice(0, 2);
-      target = candidates[0];
-      fillMap[anchors[0].index] = anchors[0].value;
-      fillMap[anchors[1].index] = anchors[1].value;
-      fillMap[target.index] = target.value;
-      minExpectedPct = Math.round((2 / total) * 100);
-      truePct = Math.round((3 / total) * 100);
-      summary = `Dò an toàn (2 neo ${minExpectedPct}% + 1 thử Câu #${target.index + 1}): nộp ra ${truePct}% = ĐÚNG (tự chốt), ${minExpectedPct}% = SAI (tự loại trừ).`;
+      const top = candidates[0];
+      const forceIsolated = strategy === 'isolated'
+        || top.remainingOptions === 2
+        || top.cascadeDeg >= 2
+        || top.estProb < 0.78;
+
+      // Adaptive Group Testing: nếu có >= 2 câu độ tin cậy cao (>= 0.80), chọn cỡ lô tối ưu k* để chốt nhiều câu trong 1 lượt
+      const highConf = candidates
+        .filter(c => c.estProb >= 0.80)
+        .sort((a, b) => (b.estProb - a.estProb) || (b.priority - a.priority));
+
+      let bestK = 1;
+      let bestExp = 1.0;
+      if (!forceIsolated && highConf.length >= 2) {
+        const maxK = Math.min(highConf.length, Math.max(1, total - 2), 6);
+        for (let k = 2; k <= maxK; k++) {
+          let pAllTrue = 1;
+          let pAllFalse = 1;
+          for (let j = 0; j < k; j++) {
+            pAllTrue *= highConf[j].estProb;
+            pAllFalse *= (1 - highConf[j].estProb);
+          }
+          const expProven = k * (pAllTrue + pAllFalse);
+          if (expProven > bestExp + 0.05) {
+            bestExp = expProven;
+            bestK = k;
+          }
+        }
+      }
+
+      if (bestK >= 2) {
+        mode = 'group_batch';
+        targets = highConf.slice(0, bestK);
+        target = targets[0];
+        fillMap[anchors[0].index] = anchors[0].value;
+        fillMap[anchors[1].index] = anchors[1].value;
+        for (const t of targets) fillMap[t.index] = t.value;
+        minExpectedPct = Math.round((2 / total) * 100);
+        truePct = Math.round(((2 + bestK) / total) * 100);
+        expectedGain = Number(bestExp.toFixed(2));
+        const qNums = targets.map(t => `#${t.index + 1}`).join(', ');
+        summary = `Dò nhóm tối ưu (2 neo ${minExpectedPct}% + ${bestK} câu ${qNums}): nộp ra ${truePct}% = chốt ngay cả ${bestK} câu trong 1 lượt!`;
+      } else {
+        mode = 'isolated_safe';
+        target = top;
+        targets = [top];
+        fillMap[anchors[0].index] = anchors[0].value;
+        fillMap[anchors[1].index] = anchors[1].value;
+        fillMap[target.index] = target.value;
+        minExpectedPct = Math.round((2 / total) * 100);
+        truePct = Math.round((3 / total) * 100);
+        expectedGain = target.remainingOptions === 2 ? 1.0 : Number((1 + target.cascadeDeg * 0.5).toFixed(2));
+        const tag = target.cascadeDeg >= 2 ? ` [trục ${target.cascadeDeg} PT]` : target.remainingOptions === 2 ? ' [chắc chắn chốt 100%]' : '';
+        summary = `Dò cách ly an toàn (2 neo ${minExpectedPct}% + 1 thử Câu #${target.index + 1}${tag}): nộp ra ${truePct}% = ĐÚNG (tự chốt), ${minExpectedPct}% = SAI (tự loại trừ).`;
+      }
     } else if (lockoutFailCount < 2) {
       mode = 'isolated_bootstrap';
       anchors = goldAnchors.slice(0, 1);
       target = candidates[0];
+      targets = [target];
       for (const a of anchors) fillMap[a.index] = a.value;
       fillMap[target.index] = target.value;
       minExpectedPct = Math.round((anchors.length / total) * 100);
       truePct = Math.round(((anchors.length + 1) / total) * 100);
+      expectedGain = 1.0;
       summary = `Dò khởi tạo (${anchors.length} neo + 1 thử Câu #${target.index + 1}): nộp ra ${truePct}% = ĐÚNG (tự chốt), ${minExpectedPct}% = SAI (tự loại trừ).`;
     } else {
       mode = 'recovery_full';
       anchors = goldAnchors;
       target = candidates[0];
+      targets = candidates;
       Object.assign(fillMap, allBestByIdx);
       minExpectedPct = Math.round((goldAnchors.length / total) * 100);
       truePct = 100;
@@ -3307,12 +3629,14 @@
       mode,
       anchors,
       target,
+      targets,
       fillMap,
       clearedIndices,
       filledCount: Object.keys(fillMap).length,
       total,
       minExpectedPct,
       truePct,
+      expectedGain,
       summary
     };
   }
@@ -3326,6 +3650,7 @@
     findWrongProofForValue,
     reconcileDraftsWithDeduction,
     recommendProbe,
+    generateUntriedCandidates,
     planIsolationProbe,
     verifyMath,
     computeCRC,

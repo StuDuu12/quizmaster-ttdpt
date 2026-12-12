@@ -855,7 +855,7 @@
             <button class="qm-btn qm-btn-secondary" id="qm-btn-claude" title="Hỏi AI câu đang xem; đáp án lưu vào Kho dưới dạng đáp án tạm">Hỏi AI câu này</button>
             <button class="qm-btn qm-btn-secondary" id="qm-btn-ai-all" title="Hỏi AI các câu chưa có đáp án trong Kho; không điền, không nộp bài">Hỏi AI cả bài</button>
             <button class="qm-btn qm-btn-ghost qm-btn-full" id="qm-btn-solveall" title="Điền mọi câu theo đáp án Kho. Không tự nộp bài">Điền cả bài theo Kho</button>
-            <button class="qm-btn qm-btn-ghost qm-btn-full" id="qm-btn-probe-isolate" title="Dò đáp án chuẩn từ hệ thống: giữ 2 câu đã chứng minh Đúng (neo 20% chống khóa) + 1 câu thử nghiệm (nộp ra 30% = ĐÚNG tự chốt, 20% = SAI tự loại trừ)">Dò đáp án hệ thống (2 neo + 1 thử)</button>
+            <button class="qm-btn qm-btn-ghost qm-btn-full" id="qm-btn-probe-isolate" title="Kỹ thuật dò đáp án sâu (0% khóa): giữ 2 câu neo 20%, tự tối ưu Dò nhóm (chốt 3-6 câu/lượt), dò câu trục phương trình (RREF + SAT) và tự xoay phương án cả 4 dạng câu hỏi">Dò đáp án chuẩn (Thông minh 20%+)</button>
             <button class="qm-btn qm-btn-ghost qm-btn-full" id="qm-btn-clear-locked" title="Bỏ chọn trên bài làm các câu Đã chốt, giữ lại các câu Đáp án tạm để nộp kiểm tra đúng/sai">Bỏ chọn các câu đã chốt</button>
           </div>
         </div>
@@ -1394,10 +1394,19 @@
         const ans = khoAnswerFor(q, bankItem);
         if (ans) answersByKey[k] = ans;
       }
+      let attempts = [];
+      try {
+        if (typeof chrome !== "undefined" && chrome.storage?.local?.get) {
+          const attStore = await chrome.storage.local.get("quizmaster_attempts");
+          if (Array.isArray(attStore?.quizmaster_attempts)) attempts = attStore.quizmaster_attempts;
+        }
+      } catch {}
       const plan = QuizVerifier.planIsolationProbe(extracted, {
         answersByKey,
         deduction: khoDeduction || {},
+        attempts,
         lockoutFailCount,
+        strategy: "adaptive",
         keyOf: q => QuizCore.keyOf(q)
       });
 

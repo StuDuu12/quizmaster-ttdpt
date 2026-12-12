@@ -1,4 +1,4 @@
-# QuizMaster (`v3.4.19`)
+# QuizMaster (`v3.4.20`)
 
 Chrome Extension (Manifest V3) + Web/PWA quản lý Kho câu hỏi, ôn tập, phòng Lab mô phỏng và trình chạy luyện tập 3 chủ đề cho học phần **Truyền thông đa phương tiện** (HNUE).
 

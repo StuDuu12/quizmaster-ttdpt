@@ -1254,3 +1254,136 @@ test('planIsolationProbe builds 2-anchor 20%/30% zero-lockout oracle, bootstraps
   const sigD = QuizVerifier.canonicalAnswer(qs[5], { choices: ['OptD'] });
   assert.equal(solvedFalseAndN1.provenTrue[k5]?.sig, sigD, 'N-1 elimination must automatically prove OptD 100% TRUE after 3 safe 20% probes!');
 });
+
+test('RREF Gaussian elimination + {0,1} bound-tightening proves 3-way linear system beyond pairwise diff even with SAT disabled', () => {
+  // 3-way system where NO pair of equations can deduce any variable:
+  //   x1 + x2 + x3 = 2
+  //   x1 + x4 + x5 = 2
+  //   x2 + x3 + x4 + x5 = 2
+  // Combining (1) + (2) - (3) gives 2*x1 = 2 => x1 = 1 (TRUE), proven ONLY by RREF!
+  const mk = id => ({
+    key: `site:learning2ne1.com:id:${id}`,
+    value: { choices: ['A'] },
+    sig: 'mc:a'
+  });
+  const res = QuizVerifier.solveAttempts([
+    { id: 'rref-a', total: 3, correct: 2, scorePct: 67, items: [mk(5101), mk(5102), mk(5103)] },
+    { id: 'rref-b', total: 3, correct: 2, scorePct: 67, items: [mk(5101), mk(5104), mk(5105)] },
+    { id: 'rref-c', total: 4, correct: 2, scorePct: 50, items: [mk(5102), mk(5103), mk(5104), mk(5105)] }
+  ], { enableSat: false, enableRref: true });
+
+  assert.equal(res.stats.rrefProvenCount, 1, `Expected rrefProvenCount === 1, got ${res.stats.rrefProvenCount}`);
+  assert.equal(res.provenTrue['site:learning2ne1.com:id:5101']?.sig, 'mc:a', 'RREF must prove x1 = TRUE');
+});
+
+test('generateUntriedCandidates explores multi-select Hamming-1, match 1-swaps, sequence adjacent swaps, and fill numeric variants', () => {
+  // 1) Multi-select MC: draft ['A','B'] eliminated -> next candidate is Hamming-1 neighbor (e.g. ['A'] or ['A','B','C'])
+  const multiQ = { questionId: '6001', type: 'multiplechoice', selectionMode: 'multiple', options: ['A', 'B', 'C', 'D'] };
+  const multiDraft = { choices: ['A', 'B'] };
+  const multiCands = QuizVerifier.generateUntriedCandidates(multiQ, {
+    answer: { value: multiDraft },
+    provenFalse: [{ sig: QuizVerifier.canonicalAnswer(multiQ, multiDraft) }]
+  });
+  assert.ok(multiCands.length >= 4);
+  assert.equal(multiCands[0].source, 'subset_neighbor');
+
+  // 2) Match (Nối cột): draft eliminated -> generates 1-swap transpositions of column B
+  const matchQ = {
+    questionId: '6002',
+    type: 'match',
+    matchData: {
+      colA: [{ key: 'a', text: 'A1' }, { key: 'b', text: 'A2' }, { key: 'c', text: 'A3' }],
+      colB: [{ key: '1', text: 'B1' }, { key: '2', text: 'B2' }, { key: '3', text: 'B3' }]
+    }
+  };
+  const matchDraft = { pairs: [{ a: 'a', b: '1' }, { a: 'b', b: '2' }, { a: 'c', b: '3' }] };
+  const matchCands = QuizVerifier.generateUntriedCandidates(matchQ, {
+    answer: { value: matchDraft },
+    provenFalse: [{ sig: QuizVerifier.canonicalAnswer(matchQ, matchDraft) }]
+  });
+  assert.equal(matchCands.length, 3, '3-pair match has exactly C(3,2)=3 1-swap transpositions');
+  assert.equal(matchCands[0].source, 'match_swap');
+
+  // 3) Sequences (Sắp xếp): draft eliminated -> generates adjacent swaps first
+  const seqQ = { questionId: '6003', type: 'sequences', sequenceItems: ['S1', 'S2', 'S3'] };
+  const seqDraft = { order: ['S1', 'S2', 'S3'] };
+  const seqCands = QuizVerifier.generateUntriedCandidates(seqQ, {
+    answer: { value: seqDraft },
+    provenFalse: [{ sig: QuizVerifier.canonicalAnswer(seqQ, seqDraft) }]
+  });
+  assert.ok(seqCands.length >= 3);
+  assert.equal(seqCands[0].source, 'seq_adjacent_swap');
+  assert.deepEqual(seqCands[0].value.order, ['S2', 'S1', 'S3']);
+
+  // 4) Fill numeric format variants: '12.5 kHz' eliminated -> generates '12.5' and '12,5'
+  const fillQ = { questionId: '6004', type: 'fill', blankCount: 1, question: 'Nhập giá trị?' };
+  const fillDraft = { blanks: ['12.5 kHz'] };
+  const fillCands = QuizVerifier.generateUntriedCandidates(fillQ, {
+    answer: { value: fillDraft },
+    provenFalse: [{ sig: QuizVerifier.canonicalAnswer(fillQ, fillDraft) }]
+  });
+  const fillTexts = fillCands.map(c => c.value.blanks[0]);
+  assert.ok(fillTexts.includes('12.5') && fillTexts.includes('12,5'), `Expected numeric variants, got ${JSON.stringify(fillTexts)}`);
+});
+
+test('planIsolationProbe selects optimal group_batch for high-confidence drafts and isolated pivot for high-cascade questions', () => {
+  const qs = Array.from({ length: 10 }, (_, idx) => ({
+    questionId: String(7001 + idx),
+    type: 'multiplechoice',
+    selectionMode: 'single',
+    question: `Câu nhóm ${idx + 1}?`,
+    options: ['OptA', 'OptB', 'OptC', 'OptD'],
+    sourceUrl: 'https://learning2ne1.com/view/luyentap.php?id_khoa_hoc=8&id_learning_bit_khoa_hoc=31'
+  }));
+  const keyOf = q => `site:learning2ne1.com:id:${q.questionId}`;
+  const sigA = QuizVerifier.canonicalAnswer(qs[0], { choices: ['OptA'] });
+  const baseDed = {
+    provenTrue: {
+      [keyOf(qs[0])]: { sig: sigA, value: { choices: ['OptA'] } },
+      [keyOf(qs[1])]: { sig: sigA, value: { choices: ['OptA'] } }
+    }
+  };
+  const highConfAnswers = {};
+  for (let i = 2; i <= 5; i++) {
+    highConfAnswers[keyOf(qs[i])] = {
+      value: { choices: ['OptB'] },
+      locked: false,
+      verify: { verdict: 'agree', confidence: 92 }
+    };
+  }
+
+  // Case 1: 4 high-confidence drafts -> chooses group_batch (2 anchors + 4 targets = 6 filled, 60% proves ALL 4 in 1 shot!)
+  const grp = QuizVerifier.planIsolationProbe(qs, {
+    answersByKey: highConfAnswers,
+    deduction: baseDed,
+    lockoutFailCount: 0,
+    strategy: 'adaptive',
+    keyOf
+  });
+  assert.equal(grp.mode, 'group_batch');
+  assert.equal(grp.anchors.length, 2);
+  assert.ok(grp.targets.length >= 3 && grp.targets.length <= 4, `Expected 3..4 targets in group_batch, got ${grp.targets.length}`);
+  assert.equal(grp.filledCount, 2 + grp.targets.length);
+  assert.equal(grp.minExpectedPct, 20);
+
+  // Case 2: Question #7 appears in 2 unsolved attempts -> Cascade Pivot forces isolated_safe on #7 to collapse old equations!
+  const k6 = keyOf(qs[6]), k7 = keyOf(qs[7]), k8 = keyOf(qs[8]);
+  const sigB = QuizVerifier.canonicalAnswer(qs[6], { choices: ['OptB'] });
+  const pivotPlan = QuizVerifier.planIsolationProbe(qs, {
+    answersByKey: {
+      ...highConfAnswers,
+      [k6]: { value: { choices: ['OptB'] }, locked: false, verify: { verdict: 'agree', confidence: 88 } }
+    },
+    deduction: baseDed,
+    attempts: [
+      { id: 'u1', total: 2, correct: 1, items: [{ key: k6, sig: sigB }, { key: k7, sig: sigB }] },
+      { id: 'u2', total: 2, correct: 1, items: [{ key: k6, sig: sigB }, { key: k8, sig: sigB }] }
+    ],
+    lockoutFailCount: 0,
+    strategy: 'adaptive',
+    keyOf
+  });
+  assert.equal(pivotPlan.mode, 'isolated_safe');
+  assert.equal(pivotPlan.target.index, 6, 'Must prioritize high-cascade pivot question #7');
+  assert.equal(pivotPlan.target.cascadeDeg, 2);
+});
