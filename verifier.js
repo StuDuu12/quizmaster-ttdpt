@@ -369,7 +369,8 @@
 
   function solveAttempts(attempts = [], options = {}) {
     const questionsByKey = options.questionsByKey || {};
-    const serverProven = options.serverProven || {}; // { [key]: { sig, value } }
+    const serverProven = options.serverProven || {};
+    const priorProven = options.priorProven || {}; // { [key]: { sig, value } }
     const maxComponentVars = Number.isFinite(options.maxComponentVars) ? Math.max(2, options.maxComponentVars) : 18;
     const maxNodes = Number.isFinite(options.maxNodes) ? Math.max(100, options.maxNodes) : 25000;
     const enableSat = options.enableSat !== false;
@@ -463,11 +464,19 @@
       return true;
     };
 
-    // Khởi tạo từ đáp án máy chủ đã xác nhận (nếu có)
+    // Khởi tạo từ đáp án máy chủ đã xác nhận (Tier 0 - tuyệt đối)
     for (const [key, info] of Object.entries(serverProven)) {
       if (!info?.sig) continue;
       const id = registerVar(key, info.sig, info.value, null);
       setTruth(id, true, 'Đáp án chuẩn từ máy chủ', 0);
+    }
+    // Khởi tạo mềm từ đáp án đã chứng minh % trước đó (Tier 2 - tự gỡ nếu lượt mới mâu thuẫn)
+    for (const [key, info] of Object.entries(priorProven)) {
+      if (!info?.sig || serverProven[key]) continue;
+      const id = registerVar(key, info.sig, info.value, null);
+      if (truth.get(id) === undefined) {
+        setTruth(id, true, info.reason || 'Đã chứng minh % từ trước (đồng bộ Kho)', 2);
+      }
     }
 
     // Chuẩn hóa danh sách phương trình lượt nộp
@@ -3420,6 +3429,7 @@
     const deduction = opts.deduction || {};
     const attempts = Array.isArray(opts.attempts) ? opts.attempts : [];
     const strategy = String(opts.strategy || 'adaptive').toLowerCase();
+    const focusKey = String(opts.focusKey || '').trim();
     const lockoutFailCount = Math.max(0, Number(opts.lockoutFailCount) || 0);
     const keyOfFn = typeof opts.keyOf === 'function'
       ? opts.keyOf
@@ -3471,6 +3481,7 @@
       const pt = provenTrue[key];
       const ptSig = pt?.value ? isUsable(pt.value) : null;
       const srvSig = ans?.by === 'server' && ans?.value ? isUsable(ans.value) : null;
+      const mathLockSig = ans?.locked && ans?.provenBy === 'math' && ans?.verify?.verdict !== 'proven_wrong' && ans?.value ? isUsable(ans.value) : null;
 
       if (ptSig) {
         goldAnchors.push({ index: i, key, value: pt.value, sig: ptSig, isGold: true });
@@ -3479,6 +3490,11 @@
       }
       if (srvSig) {
         goldAnchors.push({ index: i, key, value: ans.value, sig: srvSig, isGold: true });
+        allBestByIdx[i] = ans.value;
+        continue;
+      }
+      if (mathLockSig && key !== focusKey) {
+        goldAnchors.push({ index: i, key, value: ans.value, sig: mathLockSig, isGold: true });
         allBestByIdx[i] = ans.value;
         continue;
       }
@@ -3500,7 +3516,9 @@
       const cascadeDeg = cascadeDegreeByKey.get(key) || 0;
 
       let priority = 50;
-      if (isSingleMc && remainingOptions === 2) priority = 100;
+      const isFocused = Boolean(focusKey && key === focusKey);
+      if (isFocused) priority = 500;
+      else if (isSingleMc && remainingOptions === 2) priority = 100;
       else if (best.source === 'manual_locked') priority = 92;
       else if (best.source === 'math') priority = 88;
       else if (best.source === 'draft' || best.source === 'ai_suggested') priority = 80;
@@ -3517,6 +3535,7 @@
         estProb: best.estProb,
         remainingOptions,
         cascadeDeg,
+        isFocused,
         untriedCount: untried.length,
         priority
       });
@@ -3545,6 +3564,7 @@
       anchors = goldAnchors.slice(0, 2);
       const top = candidates[0];
       const forceIsolated = strategy === 'isolated'
+        || top.isFocused
         || top.remainingOptions === 2
         || top.cascadeDeg >= 2
         || top.estProb < 0.78;
@@ -3595,7 +3615,7 @@
         minExpectedPct = Math.round((2 / total) * 100);
         truePct = Math.round((3 / total) * 100);
         expectedGain = target.remainingOptions === 2 ? 1.0 : Number((1 + target.cascadeDeg * 0.5).toFixed(2));
-        const tag = target.cascadeDeg >= 2 ? ` [trục ${target.cascadeDeg} PT]` : target.remainingOptions === 2 ? ' [chắc chắn chốt 100%]' : '';
+        const tag = target.isFocused ? ' [Đang ghim dò]' : target.cascadeDeg >= 2 ? ` [trục ${target.cascadeDeg} PT]` : target.remainingOptions === 2 ? ' [chắc chắn chốt 100%]' : '';
         summary = `Dò cách ly an toàn (2 neo ${minExpectedPct}% + 1 thử Câu #${target.index + 1}${tag}): nộp ra ${truePct}% = ĐÚNG (tự chốt), ${minExpectedPct}% = SAI (tự loại trừ).`;
       }
     } else if (lockoutFailCount < 2) {

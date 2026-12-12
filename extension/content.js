@@ -1406,6 +1406,7 @@
         deduction: khoDeduction || {},
         attempts,
         lockoutFailCount,
+        focusKey: String(opts?.focusKey || ""),
         strategy: "adaptive",
         keyOf: q => QuizCore.keyOf(q)
       });
@@ -1494,7 +1495,7 @@
     if (msg?.bitId) runnerManagedBitId = String(msg.bitId);
     if (action === "fill_all") {
       if (msg.probeMode === true) {
-        return await runIsolationProbe({ fromRunner: true, bitId: msg.bitId || runnerManagedBitId, lockoutFailCount: msg.lockoutFailCount });
+        return await runIsolationProbe({ fromRunner: true, bitId: msg.bitId || runnerManagedBitId, focusKey: msg.focusKey || "", lockoutFailCount: msg.lockoutFailCount });
       }
       return await solveAllQuestions({ fromRunner: true, bitId: msg.bitId || runnerManagedBitId });
     }
@@ -1581,7 +1582,7 @@
     runnerManagedBitId = String(hello.bitId || fallbackBit || "");
     if (hello.command === "fill_all") {
       if (hello.probeMode === true) {
-        setTimeout(() => { runIsolationProbe({ fromRunner: true, bitId: runnerManagedBitId, lockoutFailCount: hello.lockoutFailCount }).catch(() => {}); }, 450);
+        setTimeout(() => { runIsolationProbe({ fromRunner: true, bitId: runnerManagedBitId, focusKey: hello.focusKey || "", lockoutFailCount: hello.lockoutFailCount }).catch(() => {}); }, 450);
       } else {
         setTimeout(() => { solveAllQuestions({ fromRunner: true, bitId: runnerManagedBitId }).catch(() => {}); }, 450);
       }

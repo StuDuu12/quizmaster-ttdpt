@@ -10185,6 +10185,98 @@ input:checked + .kho-opt-check {
 .qm-topic-log-list li.tone-warn { color: var(--warning); }
 .qm-topic-log-list li.tone-danger { color: var(--danger); }
 
+.qm-topic-pinned-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  margin: 0 12px 6px;
+  border-radius: 7px;
+  background: var(--primary-soft, #eff6ff);
+  border: 1px solid var(--primary-border, #bfdbfe);
+  font-size: 11.5px;
+  color: var(--text-main);
+}
+.qm-pinned-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qm-topic-hunt-details {
+  border-top: 1px solid var(--border);
+  padding: 7px 12px;
+  font-size: 12px;
+}
+.qm-topic-hunt-details summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text-muted);
+  user-select: none;
+}
+.qm-topic-hunt-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: 185px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.qm-hunt-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-2, #f8fafc);
+}
+.qm-hunt-item.is-pinned {
+  border-color: var(--primary, #2563eb);
+  background: var(--primary-soft, #eff6ff);
+}
+.qm-hunt-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.qm-hunt-meta {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+.qm-hunt-stem {
+  font-size: 11.5px;
+  color: var(--text-main);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qm-hunt-pin-btn {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--primary, #2563eb);
+  background: var(--surface, #ffffff);
+  color: var(--primary, #2563eb);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.qm-hunt-pin-btn.is-unpin {
+  border-color: var(--danger, #e11d48);
+  color: var(--danger, #e11d48);
+}
+.qm-hunt-empty {
+  color: var(--success, #059669);
+  font-size: 11.5px;
+  padding: 4px 0;
+}
+
 @media (max-width: 1140px) {
   .qm-runner-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

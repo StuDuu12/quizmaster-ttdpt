@@ -193,6 +193,8 @@
       scoreHistory: [],
       nextSubmitAt: 0,
       nextAdvanceAt: 0,
+      targetQuestionKey: '',
+      lastProbeSummary: '',
       lastUpdatedAt: '',
       logs: []
     };
@@ -277,6 +279,8 @@
         windowId: Number.isInteger(saved.windowId) ? saved.windowId : null,
         phase: migratedFromGuard ? 'idle' : (PHASE_META[saved.phase] ? saved.phase : 'idle'),
         statusText: migratedFromGuard ? 'Sẵn sàng chạy tiếp' : String(saved.statusText || defTopic.statusText),
+        targetQuestionKey: typeof saved.targetQuestionKey === 'string' ? saved.targetQuestionKey : '',
+        lastProbeSummary: typeof saved.lastProbeSummary === 'string' ? saved.lastProbeSummary : '',
         fillProgress: {
           done: Math.max(0, Number(saved.fillProgress?.done) || 0),
           total: Math.max(0, Number(saved.fillProgress?.total) || 0)

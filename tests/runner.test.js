@@ -429,10 +429,22 @@ describe('v3.4.0 MV3 Service Worker 3-Topic Runner E2E orchestration', () => {
     const after = await h.send({ type: 'quizmaster_runner_get_state' });
     assert.equal(after.state.active, false);
     assert.equal(after.state.topics['31'].tabId, null);
-    assert.equal(after.runnerApiVersion, '3.4.20');
+    assert.equal(after.runnerApiVersion, '3.4.21');
     const probeUpd = await h.send({ type: 'quizmaster_runner_update_settings', settings: { probeMode: true } });
     assert.equal(probeUpd.ok, true);
     assert.equal(probeUpd.state.probeMode, true, 'probeMode setting must persist cleanly');
+
+    // 8. Per-topic hunt_topic isolates ONLY topic #34 (pauses #31 & #45) and pin_question/unpin_question works
+    const huntRes = await h.send({ type: 'quizmaster_runner_topic_action', bitId: '34', action: 'hunt_topic', questionKey: 'site:learning2ne1.com:id:4005' });
+    assert.equal(huntRes.ok, true);
+    assert.equal(huntRes.state.probeMode, true);
+    assert.equal(huntRes.state.topics['34'].paused, false);
+    assert.equal(huntRes.state.topics['34'].targetQuestionKey, 'site:learning2ne1.com:id:4005');
+    assert.equal(huntRes.state.topics['31'].paused, true);
+    assert.equal(huntRes.state.topics['45'].paused, true);
+    const unpinRes = await h.send({ type: 'quizmaster_runner_topic_action', bitId: '34', action: 'unpin_question' });
+    assert.equal(unpinRes.ok, true);
+    assert.equal(unpinRes.state.topics['34'].targetQuestionKey, '');
   });
 
   test('Background SW auto-joins QM_WEB_CONFIG.defaultGroup on fresh browser profile and handles quizmaster_sync_if_stale', async () => {

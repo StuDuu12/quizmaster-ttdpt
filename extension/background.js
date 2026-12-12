@@ -894,7 +894,7 @@ async function openOrReuseTopicTab(state, bitId, opts = {}) {
         topic.logs = QuizRunner.appendTopicLog(topic.logs, useProbe ? 'Gửi lệnh Dò đáp án hệ thống (2 neo + 1 thử)' : 'Gửi lệnh Điền cả bài theo Kho', 'info');
         let sent = false;
         try {
-          const r = await chrome.tabs.sendMessage(tab.id, { type: 'quizmaster_runner_cmd', action: 'fill_all', bitId: topic.bitId, probeMode: useProbe, lockoutFailCount: Number(loMap[topic.bitId]?.failCount) || 0 });
+          const r = await chrome.tabs.sendMessage(tab.id, { type: 'quizmaster_runner_cmd', action: 'fill_all', bitId: topic.bitId, probeMode: useProbe, focusKey: topic.targetQuestionKey || '', lockoutFailCount: Number(loMap[topic.bitId]?.failCount) || 0 });
           sent = !!r?.ok;
         } catch {}
         if (!sent) {
@@ -1100,8 +1100,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.20';
-      return { ok: true, runnerApiVersion: '3.4.20', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.21';
+      return { ok: true, runnerApiVersion: '3.4.21', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 
@@ -1147,8 +1147,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.20';
-      return { ok: true, runnerApiVersion: '3.4.20', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.21';
+      return { ok: true, runnerApiVersion: '3.4.21', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 
@@ -1267,6 +1267,56 @@ async function handleRunnerMessage(message, sender) {
       const topic = state.topics[bitId];
       if (!topic) throw new Error(`Không tìm thấy chủ đề #${bitId}.`);
 
+      if (action === 'hunt_topic') {
+        state.active = true;
+        state.probeMode = true;
+        state.autoAdvanceAfterScore = true;
+        for (const [otherId, other] of Object.entries(state.topics || {})) {
+          if (otherId === bitId) continue;
+          clearRunnerAdvanceTimer(otherId);
+          clearRunnerSubmitTimer(otherId);
+          other.paused = true;
+          other.nextSubmitAt = 0;
+          other.nextAdvanceAt = 0;
+          if (other.phase !== 'idle' && other.phase !== 'completed' && other.phase !== 'lms_locked') {
+            other.phase = 'paused';
+            other.statusText = `Tạm dừng (đang dò riêng #${bitId})`;
+          }
+        }
+        topic.enabled = true;
+        topic.paused = false;
+        topic.pauseReason = '';
+        if (typeof message.questionKey === 'string' && message.questionKey.trim()) {
+          topic.targetQuestionKey = message.questionKey.trim();
+        }
+        topic.logs = QuizRunner.appendTopicLog(topic.logs, `Bắt đầu dò riêng từng câu cho #${bitId} (chế độ 2 neo 20%+)`, 'info');
+        await openOrReuseTopicTab(state, bitId, { activate: true, triggerFill: true, windowId: sender?.tab?.windowId });
+        const saved = await writeRunnerState(state);
+        const [lockouts, coverage] = await Promise.all([
+          readLockoutStatusesForState(saved),
+          readTopicCoverageForState(saved)
+        ]);
+        return { ok: true, state: saved, lockouts, coverage };
+      }
+
+      if (action === 'pin_question') {
+        const qKey = String(message.questionKey || '').trim();
+        topic.targetQuestionKey = qKey;
+        if (qKey) {
+          state.probeMode = true;
+          topic.logs = QuizRunner.appendTopicLog(topic.logs, `Ghim ưu tiên dò câu ${qKey.split(':').pop()}`, 'info');
+        }
+        const saved = await writeRunnerState(state);
+        return { ok: true, state: saved };
+      }
+
+      if (action === 'unpin_question') {
+        topic.targetQuestionKey = '';
+        topic.logs = QuizRunner.appendTopicLog(topic.logs, 'Đã bỏ ghim câu ưu tiên dò', 'info');
+        const saved = await writeRunnerState(state);
+        return { ok: true, state: saved };
+      }
+
       if (action === 'pause') {
         clearRunnerAdvanceTimer(bitId);
         clearRunnerSubmitTimer(bitId);
@@ -1341,7 +1391,7 @@ async function handleRunnerMessage(message, sender) {
           topic.logs = QuizRunner.appendTopicLog(topic.logs, useProbe ? 'Chạy lại Dò đáp án hệ thống (2 neo + 1 thử)' : 'Chạy lại Điền cả bài theo Kho', 'info');
           let sent = false;
           try {
-            const r = await chrome.tabs.sendMessage(tab.id, { type: 'quizmaster_runner_cmd', action: 'fill_all', bitId, probeMode: useProbe, lockoutFailCount: Number(loMap[bitId]?.failCount) || 0 });
+            const r = await chrome.tabs.sendMessage(tab.id, { type: 'quizmaster_runner_cmd', action: 'fill_all', bitId, probeMode: useProbe, focusKey: topic.targetQuestionKey || '', lockoutFailCount: Number(loMap[bitId]?.failCount) || 0 });
             sent = !!r?.ok;
           } catch {}
           if (!sent) {
@@ -1514,7 +1564,7 @@ async function handleRunnerMessage(message, sender) {
           topic.statusText = useProbe ? 'Đề đã mở - đang Dò đáp án hệ thống (2 neo 20% + 1 thử)...' : 'Đề đã mở - đang tự Điền cả bài theo Kho...';
           topic.logs = QuizRunner.appendTopicLog(topic.logs, useProbe ? 'Đề mới sẵn sàng - bắt đầu Dò đáp án hệ thống (2 neo + 1 thử)' : 'Đề mới sẵn sàng - bắt đầu Điền cả bài theo Kho', 'info');
           await writeRunnerState(state);
-          return { ok: true, managed: true, bitId: topic.bitId, command: 'fill_all', probeMode: useProbe, lockoutFailCount: Number(lockouts[topic.bitId]?.failCount) || 0 };
+          return { ok: true, managed: true, bitId: topic.bitId, command: 'fill_all', probeMode: useProbe, focusKey: topic.targetQuestionKey || '', lockoutFailCount: Number(lockouts[topic.bitId]?.failCount) || 0 };
         }
         await writeRunnerState(state);
         return { ok: true, managed: true, bitId: topic.bitId, command: 'snapshot' };
@@ -1593,8 +1643,14 @@ async function handleRunnerMessage(message, sender) {
         } else {
           topic.phase = 'ready_review';
           topic.nextSubmitAt = 0;
-          topic.statusText = `Đã điền ${filled}/${total} · Dự kiến chắc ≥${est}% · Chờ bạn xem & Nộp bài`;
-          topic.logs = QuizRunner.appendTopicLog(topic.logs, `Điền xong ${filled}/${total} câu (dự kiến ≥${est}%) - chờ nộp bài`, 'ready');
+          if (typeof message.probeSummary === 'string' && message.probeSummary.trim()) {
+            topic.lastProbeSummary = message.probeSummary.trim();
+            topic.statusText = `${topic.lastProbeSummary} · Chờ nộp bài`;
+            topic.logs = QuizRunner.appendTopicLog(topic.logs, topic.lastProbeSummary, 'ready');
+          } else {
+            topic.statusText = `Đã điền ${filled}/${total} · Dự kiến chắc ≥${est}% · Chờ bạn xem & Nộp bài`;
+            topic.logs = QuizRunner.appendTopicLog(topic.logs, `Điền xong ${filled}/${total} câu (dự kiến ≥${est}%) - chờ nộp bài`, 'ready');
+          }
         }
       } else if (event === 'score_recorded') {
         clearRunnerSubmitTimer(topic.bitId);
@@ -1627,6 +1683,15 @@ async function handleRunnerMessage(message, sender) {
         if (newlyLocked) logParts.push(`+${newlyLocked} câu chốt`);
         if (newlyWrong) logParts.push(`+${newlyWrong} loại trừ`);
         topic.logs = QuizRunner.appendTopicLog(topic.logs, logParts.join(' · '), (topic.lastScorePct ?? 0) >= 80 ? 'ok' : 'warn');
+
+        if (topic.targetQuestionKey) {
+          const ansStore = await chrome.storage.local.get(QuizAI.ANSWERS_KEY).catch(() => ({}));
+          const pinnedAns = ansStore?.[QuizAI.ANSWERS_KEY]?.[topic.targetQuestionKey];
+          if (pinnedAns && !pinnedAns.deleted && pinnedAns.locked) {
+            topic.logs = QuizRunner.appendTopicLog(topic.logs, `Đã chốt được đáp án chuẩn cho câu ghim ${topic.targetQuestionKey.split(':').pop()} - tự chuyển câu tiếp theo`, 'ok');
+            topic.targetQuestionKey = '';
+          }
+        }
 
         const [lockouts, coverage] = await Promise.all([
           readLockoutStatusesForState(state),
@@ -1713,6 +1778,8 @@ async function recomputeDeduction(extraAttempt = null) {
   const split = QuizCore.splitBanks(d.quizmaster_bank || {}, d.quizmaster_raw_bank || {});
   const questionsByKey = {};
   const serverProven = {};
+  const priorProven = {};
+  const curAnswers = d[QuizAI.ANSWERS_KEY] || {};
   for (const q of split.all) {
     const k = QuizCore.keyOf(q);
     questionsByKey[k] = q;
@@ -1721,8 +1788,13 @@ async function recomputeDeduction(extraAttempt = null) {
       const sig = QuizVerifier.canonicalAnswer(q, sv);
       if (sig) serverProven[k] = { sig, value: sv };
     }
+    const a = curAnswers[k];
+    if (!serverProven[k] && a && !a.deleted && a.locked && a.provenBy === 'math' && a.verify?.verdict !== 'proven_wrong' && a.value) {
+      const sig = QuizVerifier.canonicalAnswer(q, a.value);
+      if (sig) priorProven[k] = { sig, value: a.value, reason: a.proofReason || 'Đã chứng minh % từ trước' };
+    }
   }
-  const deduction = QuizVerifier.solveAttempts(trimmed, { questionsByKey, serverProven });
+  const deduction = QuizVerifier.solveAttempts(trimmed, { questionsByKey, serverProven, priorProven });
   const nowIso = new Date().toISOString();
   const reconciled = QuizVerifier.reconcileDraftsWithDeduction(d[QuizAI.ANSWERS_KEY] || {}, deduction, {
     questionsByKey,

@@ -142,7 +142,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     let swReloaded = false;
     const reloadOnSwUpdate = ver => {
       if (swReloaded) return;
-      const tag = String(ver || 'v3.4.20');
+      const tag = String(ver || 'v3.4.21');
       try {
         if (sessionStorage.getItem('qm_sw_reloaded') === tag) return;
         sessionStorage.setItem('qm_sw_reloaded', tag);
@@ -151,7 +151,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       location.reload();
     };
     navigator.serviceWorker.addEventListener?.('controllerchange', () => {
-      if (hadController) reloadOnSwUpdate('v3.4.20');
+      if (hadController) reloadOnSwUpdate('v3.4.21');
     });
     navigator.serviceWorker.addEventListener?.('message', ev => {
       if (ev.data?.type === 'QUIZMASTER_SW_UPDATED') reloadOnSwUpdate(ev.data.version);
@@ -3023,14 +3023,19 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
     khoAttempts = filterCleanAttempts(khoAttempts);
     localStorage.setItem('quizmaster_attempts_app', JSON.stringify(khoAttempts));
-    const questionsByKey = {}, serverProven = {};
+    const questionsByKey = {}, serverProven = {}, priorProven = {};
     for (const q of inventory.all) {
       const k = Q.keyOf(q);
       questionsByKey[k] = q;
       const sv = Q.answerValueOf(q);
       if (sv) { const sig = V.canonicalAnswer(q, sv); if (sig) serverProven[k] = { sig, value: sv }; }
+      const a = aiDrafts[k];
+      if (!serverProven[k] && a && !a.deleted && a.locked && a.provenBy === 'math' && a.verify?.verdict !== 'proven_wrong' && a.value) {
+        const sig = V.canonicalAnswer(q, a.value);
+        if (sig) priorProven[k] = { sig, value: a.value, reason: a.proofReason || 'Đã chứng minh % từ trước' };
+      }
     }
-    khoDeduction = (await runComputeWorker('solveAttempts', { attempts: khoAttempts, opts: { questionsByKey, serverProven } })) || V.solveAttempts(khoAttempts, { questionsByKey, serverProven });
+    khoDeduction = (await runComputeWorker('solveAttempts', { attempts: khoAttempts, opts: { questionsByKey, serverProven, priorProven } })) || V.solveAttempts(khoAttempts, { questionsByKey, serverProven, priorProven });
     const nowIso = new Date().toISOString();
     const reconciled = typeof V.reconcileDraftsWithDeduction === 'function'
       ? V.reconcileDraftsWithDeduction(aiDrafts, khoDeduction, {
@@ -6613,7 +6618,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       { category: 'Công cụ', title: 'Xem Thống kê độ phủ, 417-Tile & Kế hoạch thi', subtitle: 'Độ phủ chủ đề, đồng thuận AI, bản đồ 417 câu', run: () => openAnalyticsDashboard() },
       { category: 'Công cụ', title: 'Kiểm tra sức khỏe & Sao lưu 5 mốc (SHA-256)', subtitle: 'Supabase, Telemetry, bộ nhớ ảnh, khôi phục nhanh', run: () => openHealthBackupModal() },
       { category: 'Công cụ', title: 'Mở Hướng dẫn nhanh 4 bước (Onboarding)', run: () => UI?.openOnboardingModal?.() },
-      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.20', run: () => UI?.openChangelogModal?.('3.4.20') },
+      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.21', run: () => UI?.openChangelogModal?.('3.4.21') },
       { category: 'Công cụ', title: 'Thu gọn / mở rộng thanh bộ lọc bên trái', shortcut: '[', run: () => UI?.display?.toggleSidebar?.() },
       { category: 'Công cụ', title: 'Đổi giao diện Sáng / Tối / Giấy ấm', subtitle: `Hiện tại: ${UI?.theme?.label?.() || 'Sáng'}`, run: () => UI?.theme?.cycle?.() },
       { category: 'Công cụ', title: 'Đổi mật độ thẻ: Thoáng / Gọn', subtitle: `Hiện tại: ${UI?.display?.get?.().density === 'compact' ? 'Gọn' : 'Thoáng'}`, run: () => UI?.display?.setDensity?.(UI.display.get().density === 'compact' ? 'comfortable' : 'compact') },
@@ -6872,7 +6877,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById('btn-header-projector')?.addEventListener('click', () => { closeTools(); openProjectorForKho(); });
     document.getElementById('btn-header-shortcuts')?.addEventListener('click', () => { closeTools(); UI.openShortcutsModal(); });
     document.getElementById('btn-header-onboarding')?.addEventListener('click', () => { closeTools(); UI.openOnboardingModal?.(); });
-    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.20'); });
+    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.21'); });
     document.getElementById('kho-focus-triage')?.addEventListener('click', () => openFocusTriage(0));
     document.getElementById('kho-add-question')?.addEventListener('click', () => openManualQuestionModal(null));
     document.getElementById('kho-dedup-btn')?.addEventListener('click', () => openNearDuplicateModal());
@@ -7291,14 +7296,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     window.addEventListener('hashchange', () => { handleHashDeepLink().catch(() => {}); });
     handleHashDeepLink().catch(() => {});
 
-    // 5. One-time What's New (v3.4.20) check
+    // 5. One-time What's New (v3.4.21) check
     try {
       const seen = localStorage.getItem('qm_changelog_seen');
-      if (seen && seen !== '3.4.20' && UI?.openChangelogModal) {
+      if (seen && seen !== '3.4.21' && UI?.openChangelogModal) {
         // Show only for upgrading users who already used an earlier version
-        UI.openChangelogModal('3.4.20');
+        UI.openChangelogModal('3.4.21');
       } else if (!seen) {
-        localStorage.setItem('qm_changelog_seen', '3.4.20');
+        localStorage.setItem('qm_changelog_seen', '3.4.21');
       }
     } catch {}
     initRunnerMonitorUI();
@@ -7362,7 +7367,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             ok: false,
             staleSw: isStale,
             error: isStale
-              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.20). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
+              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.21). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
               : msg
           };
         });
@@ -7607,6 +7612,52 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   }
 
+  function getTopicUnprovenQueue(bitId, pinnedKey = '') {
+    const bid = String(bitId || '').trim();
+    if (!bid || !RUNNER) return [];
+    const items = [];
+    for (const q of activeBank()) {
+      if (RUNNER.bitIdOfQuestion(q) !== bid) continue;
+      const key = Q.keyOf(q);
+      const ans = khoAnswer(q);
+      const isProven = Boolean(ans?.locked || khoDeduction?.provenTrue?.[key]);
+      if (isProven) continue;
+      const wrongs = khoDeduction?.provenFalse?.[key] || [];
+      const qType = Q.typeOf(q);
+      const isSingleMc = qType === 'multiplechoice' && q.selectionMode !== 'multiple' && Array.isArray(q.options) && q.options.length > 0;
+      const totalOpts = isSingleMc ? q.options.length : 0;
+      const elimCount = wrongs.length;
+      const remOpts = isSingleMc ? Math.max(1, totalOpts - elimCount) : 99;
+      const wrongFlag = isProvenWrong(q);
+      const pinned = Boolean(pinnedKey && key === pinnedKey);
+      items.push({
+        key,
+        idLabel: q.questionId ? `#${q.questionId}` : '',
+        typeLabel: ({ multiplechoice: 'Trắc nghiệm', match: 'Nối cột', sequences: 'Sắp xếp', fill: 'Điền từ' })[qType] || qType,
+        stem: Q.clean(q.question || '').slice(0, 88),
+        elimCount,
+        totalOpts,
+        remOpts,
+        wrongFlag,
+        pinned,
+        statusChip: isSingleMc && elimCount > 0
+          ? `Loại ${elimCount}/${totalOpts} PA`
+          : wrongFlag
+            ? 'Câu sai'
+            : ans?.value
+              ? 'Đáp án tạm'
+              : 'Chưa có đáp án'
+      });
+    }
+    items.sort((a, b) => {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      if (a.remOpts !== b.remOpts) return a.remOpts - b.remOpts;
+      if (a.wrongFlag !== b.wrongFlag) return a.wrongFlag ? -1 : 1;
+      return b.elimCount - a.elimCount;
+    });
+    return items;
+  }
+
   function formatLockoutShort(lo, topicPhase = '', earlyGuardOn = false) {
     if (topicPhase === 'lms_locked') return 'LMS đã khóa';
     const fails = Number(lo?.failCount) || 0;
@@ -7633,7 +7684,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       } else if (connected) {
         connPill.className = 'qm-runner-conn-pill is-connected';
         connPill.textContent = extStore
-          ? (runnerSwVerified ? 'Extension v3.4.20 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
+          ? (runnerSwVerified ? 'Extension v3.4.21 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
           : `Vercel ↔ Extension${runnerBridgeVersion ? ' v' + runnerBridgeVersion : ''} · Tự động đầy đủ`;
       } else {
         connPill.className = 'qm-runner-conn-pill is-connected';
@@ -7703,6 +7754,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     grid.querySelectorAll('.qm-topic-log-details[data-log-bit]').forEach(el => {
       if (el.open) openRunnerLogs.add(el.dataset.logBit);
       else openRunnerLogs.delete(el.dataset.logBit);
+    });
+    const openRunnerQueues = new Set();
+    grid.querySelectorAll('.qm-topic-hunt-details[data-hunt-bit]').forEach(el => {
+      if (el.open) openRunnerQueues.add(el.dataset.huntBit);
     });
 
     const html = topics.map(topic => {
@@ -7810,6 +7865,25 @@ document.addEventListener("DOMContentLoaded", async () => {
         ? logs.map(ev => `<li class="tone-${escapeHtml(ev.tone || 'info')}"><b>${escapeHtml(ev.time)}</b> · ${escapeHtml(ev.text)}</li>`).join('')
         : '<li>Chưa có nhật ký phiên này.</li>';
 
+      const pinnedKey = String(topic.targetQuestionKey || '');
+      const huntQueue = getTopicUnprovenQueue(bitId, pinnedKey);
+      const pinnedItem = pinnedKey ? huntQueue.find(x => x.key === pinnedKey) : null;
+      const pinnedBarHtml = pinnedKey
+        ? `<div class="qm-topic-pinned-bar">
+            <span class="qm-pinned-text" title="${escapeHtml(pinnedItem?.stem || pinnedKey)}"><b>Đang ghim dò:</b> ${escapeHtml(pinnedItem ? `${pinnedItem.idLabel} ${pinnedItem.stem}` : pinnedKey.split(':').pop())}</span>
+            <button type="button" class="qm-hunt-pin-btn is-unpin" data-runner-action="unpin_question" data-bit-id="${escapeHtml(bitId)}">Bỏ ghim</button>
+          </div>`
+        : '';
+      const huntQueueHtml = huntQueue.length
+        ? huntQueue.slice(0, 30).map(item => `<li class="qm-hunt-item${item.pinned ? ' is-pinned' : ''}">
+            <div class="qm-hunt-main">
+              <span class="qm-hunt-meta">${escapeHtml(item.idLabel)} · ${escapeHtml(item.typeLabel)} · <b>${escapeHtml(item.statusChip)}</b></span>
+              <span class="qm-hunt-stem">${escapeHtml(item.stem || '(Câu hỏi hình ảnh)')}</span>
+            </div>
+            <button type="button" class="qm-hunt-pin-btn${item.pinned ? ' is-unpin' : ''}" data-runner-action="${item.pinned ? 'unpin_question' : 'pin_question'}" data-bit-id="${escapeHtml(bitId)}" data-question-key="${escapeHtml(item.key)}" title="${item.pinned ? 'Bỏ ghim câu này' : 'Ưu tiên dò cách ly 2 neo + 1 thử ngay khi câu này xuất hiện trên đề'}">${item.pinned ? 'Bỏ ghim' : 'Ghim dò'}</button>
+          </li>`).join('')
+        : '<li class="qm-hunt-empty">Chủ đề này đã chốt hết câu hỏi hiện có trong Kho!</li>';
+
       return `<article class="qm-topic-screen tone-${escapeHtml(meta.tone)}" data-bit-id="${escapeHtml(bitId)}">
         <header class="qm-topic-screen-head">
           <div class="qm-topic-screen-title-row">
@@ -7835,17 +7909,25 @@ document.addEventListener("DOMContentLoaded", async () => {
         </div>
 
         <div class="qm-topic-actions">
+          <button type="button" class="btn btn-primary" data-runner-action="hunt_topic" data-bit-id="${escapeHtml(bitId)}" title="Chạy dò riêng từng câu cho chủ đề này (tạm dừng 2 chủ đề kia, tự bật chế độ 2 neo 20%+)">Dò riêng từng câu</button>
           <button type="button" class="${primaryBtnCls}" data-runner-action="${primaryBtnAction}" data-bit-id="${escapeHtml(bitId)}">${primaryBtnLabel}</button>
-          <button type="button" class="btn btn-outline" data-runner-action="fill_now" data-bit-id="${escapeHtml(bitId)}" title="${connected ? 'Chạy Điền cả bài theo Kho cho tab này' : 'Cần Extension để tự điền vào tab learning2ne1.com'}">Điền theo Kho</button>
+          <button type="button" class="btn btn-outline" data-runner-action="fill_now" data-bit-id="${escapeHtml(bitId)}" title="${connected ? 'Chạy Điền / Dò đáp án cho tab này' : 'Cần Extension để tự điền vào tab learning2ne1.com'}">Điền / Dò</button>
           <button type="button" class="btn btn-outline" data-runner-action="continue" data-bit-id="${escapeHtml(bitId)}" title="Bấm Tiếp tục luyện tập / tải đề mới cho tab này">Tiếp tục LT</button>
           <button type="button" class="btn btn-outline" data-runner-action="${isPaused ? 'resume' : 'pause'}" data-bit-id="${escapeHtml(bitId)}">${isPaused ? 'Chạy tiếp' : 'Tạm dừng'}</button>
         </div>
+
+        ${pinnedBarHtml}
 
         <div class="qm-topic-monitor-body" data-scroll-bit="${escapeHtml(bitId)}">
           ${screenContent}
         </div>
 
         ${historyHtml}
+
+        <details class="qm-topic-hunt-details" data-hunt-bit="${escapeHtml(bitId)}"${openRunnerQueues.has(bitId) ? ' open' : ''}>
+          <summary>Hàng đợi dò từng câu (còn ${huntQueue.length} câu chưa chốt)</summary>
+          <ul class="qm-topic-hunt-list">${huntQueueHtml}</ul>
+        </details>
 
         <details class="qm-topic-log-details" data-log-bit="${escapeHtml(bitId)}"${openRunnerLogs.has(bitId) ? ' open' : ''}>
           <summary>Nhật ký topic (${logs.length})</summary>
@@ -8073,13 +8155,28 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (!btn || btn.disabled) return;
       const action = btn.dataset.runnerAction;
       const bitId = btn.dataset.bitId;
+      const questionKey = btn.dataset.questionKey || '';
       if (!canControlRunner()) {
         const topic = runnerState?.topics?.[bitId];
         if (!topic) return;
-        if (action === 'start_one' || action === 'resume' || action === 'continue') {
+        if (action === 'start_one' || action === 'resume' || action === 'continue' || action === 'hunt_topic') {
+          if (action === 'hunt_topic') {
+            runnerState.probeMode = true;
+            for (const [oid, ot] of Object.entries(runnerState.topics || {})) {
+              if (oid !== bitId) ot.paused = true;
+            }
+            topic.paused = false;
+          }
           const r = openWebTopicWindow(bitId, { focus: true });
           if (r.blocked) showRunnerFeedback(`Trình duyệt chặn mở tab chủ đề #${bitId}. Hãy cho phép Pop-up trên thanh địa chỉ.`, 'warn');
           else showRunnerFeedback(`Đã mở tab luyện tập chủ đề #${bitId} (${topic.title}).`, 'ok');
+          renderRunnerMonitor();
+        } else if (action === 'pin_question') {
+          topic.targetQuestionKey = questionKey;
+          showRunnerFeedback(`Đã ghim ưu tiên dò câu ${questionKey.split(':').pop()} cho #${bitId}.`, 'info');
+          renderRunnerMonitor();
+        } else if (action === 'unpin_question') {
+          topic.targetQuestionKey = '';
           renderRunnerMonitor();
         } else if (action === 'focus_tab') {
           const r = openWebTopicWindow(bitId, { focusOnly: true, focus: true });
@@ -8092,16 +8189,17 @@ document.addEventListener("DOMContentLoaded", async () => {
           renderRunnerMonitor();
         } else if (action === 'fill_now') {
           openWebTopicWindow(bitId, { focusOnly: true, focus: true });
-          showRunnerFeedback(`Đã chuyển sang tab #${bitId}. Để tự động điền cả bài từ Vercel, hãy cài/reload Extension v3.4.3 rồi bấm F5 trang Vercel này.`, 'warn');
+          showRunnerFeedback(`Đã chuyển sang tab #${bitId}. Để tự động điền cả bài từ Vercel, hãy cài/reload Extension rồi bấm F5 trang Vercel này.`, 'warn');
         }
         return;
       }
       btn.disabled = true;
       try {
-        const res = await sendRunnerMessage({ type: 'quizmaster_runner_topic_action', bitId, action });
+        const res = await sendRunnerMessage({ type: 'quizmaster_runner_topic_action', bitId, action, questionKey });
         if (res?.ok && res.state) {
           runnerState = RUNNER.normalizeState(res.state);
-          showRunnerFeedback('');
+          if (res.lockouts) runnerLockouts = res.lockouts;
+          showRunnerFeedback(action === 'hunt_topic' ? `Đang dò riêng từng câu cho chủ đề #${bitId} (đã tự bật chế độ 2 neo 20%+ và tạm dừng 2 chủ đề kia).` : '', action === 'hunt_topic' ? 'ok' : 'info');
           renderRunnerMonitor();
         } else {
           if (res?.state) runnerState = RUNNER.normalizeState(res.state);

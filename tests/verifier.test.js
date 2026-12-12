@@ -1386,4 +1386,39 @@ test('planIsolationProbe selects optimal group_batch for high-confidence drafts 
   assert.equal(pivotPlan.mode, 'isolated_safe');
   assert.equal(pivotPlan.target.index, 6, 'Must prioritize high-cascade pivot question #7');
   assert.equal(pivotPlan.target.cascadeDeg, 2);
+
+  // Case 3: Pinned focusKey overrides group_batch and isolates THAT exact question with 2 Gold Anchors
+  const pinnedPlan = QuizVerifier.planIsolationProbe(qs, {
+    answersByKey: highConfAnswers,
+    deduction: baseDed,
+    focusKey: keyOf(qs[4]),
+    lockoutFailCount: 0,
+    strategy: 'adaptive',
+    keyOf
+  });
+  assert.equal(pinnedPlan.mode, 'isolated_safe');
+  assert.equal(pinnedPlan.target.index, 4, 'Pinned focusKey must force isolated_safe on question #5');
+  assert.equal(pinnedPlan.target.isFocused, true);
+  assert.match(pinnedPlan.summary, /Đang ghim dò/);
+
+  // Case 4: priorProven (synced math-locked anchors) allows immediate 2-anchor deduction on fresh browser without old attempts
+  const k0 = keyOf(qs[0]), k1 = keyOf(qs[1]), k4 = keyOf(qs[4]);
+  const sigB4 = QuizVerifier.canonicalAnswer(qs[4], { choices: ['OptB'] });
+  const priorRes = QuizVerifier.solveAttempts([{
+    id: 'att-prior-30',
+    total: 10,
+    correct: 3,
+    scorePct: 30,
+    items: [
+      { key: k0, value: { choices: ['OptA'] }, sig: sigA },
+      { key: k1, value: { choices: ['OptA'] }, sig: sigA },
+      { key: k4, value: { choices: ['OptB'] }, sig: sigB4 }
+    ]
+  }], {
+    priorProven: {
+      [k0]: { sig: sigA, value: { choices: ['OptA'] } },
+      [k1]: { sig: sigA, value: { choices: ['OptA'] } }
+    }
+  });
+  assert.equal(priorRes.provenTrue[k4]?.sig, sigB4, 'priorProven anchors must immediately prove target at 30%');
 });

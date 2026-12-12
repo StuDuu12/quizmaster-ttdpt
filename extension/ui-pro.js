@@ -6420,6 +6420,9 @@
 
   /* --- In-App What's New Changelog Modal --- */
   const CHANGELOG_ENTRIES = {
+    '3.4.21': [
+      { group: 'Do rieng tung cau cho tung topic mot + Hang doi & Ghim cau uu tien', items: ['Them nut "Do rieng tung cau" ngay tren tung cot topic (#31, #34, #45) trong Chay 3 Topic: tu dong tam dung 2 topic con lai, bat che do 2 neo 20%+ va tap trung do chot tung cau cho dung topic dang chon', 'Bo sung Hang doi do tung cau ngay tren moi cot topic (hien ro so cau chua chot, tien do loai tru tung cau) kem nut "Ghim do" de uu tien do cach ly dung cau dang ghim ngay khi xuat hien tren de, va tu bo ghim khi da chot xong', 'Tai su dung cac cau da chung minh % dong bo tu Kho nhom (priorProven Tier 2) lam cau neo 20% ngay ca tren trinh duyet moi hoac qua 200 luot (tu go neu phat hien mau thuan)'] }
+    ],
     '3.4.20': [
       { group: 'Nang cap thuat toan toan hoc sau (RREF + Group Testing + 4 dang cau hoi)', items: ['Bo sung bo giai Khu Gauss toan phan (RREF tren Q) + siet can bien nhi phan {0, 1} trong verifier.js: chung minh them dap an tu to hop tuyen tinh 3-N phuong trinh (vi du x1 - x4 = 1 => x1=1, x4=0) ngay ca tren cum >18 bien ma SAT/ILP khong quet het', 'Nang cap planIsolationProbe len Kiem thu nhom thich ung (Adaptive Group Testing): khi co nhieu dap an do tin cay cao (>=80%), tu tinh co lo toi uu k* (2 neo 20% + 3-6 cau thu) de chung minh & chot nhieu cau trong 1 luot duy nhat (nhanh gap 3-6 lan, 0% rui ro khoa)', 'Tu dong uu tien Cau truc (Cascade Pivot) xuat hien trong nhieu phuong trinh chua giai de 1 lan do pha vo day chuyen nhieu cau cu', 'Bo sung bo sinh ung vien chua thu (generateUntriedCandidates) cho ca 4 dang cau hoi: Trac nghiem nhieu dap an (lang gieng Hamming-1 & to hop), Noi cot (hoan vi doi 1 cap), Sap xep (doi cho lien ke & cap), Dien tu (bien the dau cham/phay & bo don vi)'] }
     ],
@@ -6534,10 +6537,10 @@
 
   let activeChangelog = null;
 
-  function openChangelogModal(version = '3.4.20', opts = {}) {
+  function openChangelogModal(version = '3.4.21', opts = {}) {
     if (!hasDom()) return null;
     if (activeChangelog) activeChangelog.close();
-    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.20'];
+    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.21'];
 
     const backdrop = document.createElement('div');
     backdrop.className = 'qm-modal-backdrop';
