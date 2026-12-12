@@ -316,7 +316,7 @@
     if (failCount >= 2) {
       return {
         guard: true,
-        reason: `Báo động khóa 12 giờ: đã trượt ${failCount}/3 lượt (<80%) trong 12 giờ qua. Đã tự dừng theo tùy chọn bảo vệ sớm.`
+        reason: `Báo động khóa LMS: đã dưới 20% ${failCount}/3 lượt liên tiếp. Đã tự dừng theo tùy chọn bảo vệ sớm.`
       };
     }
     return { guard: false, reason: '' };

@@ -746,14 +746,14 @@
             scorePct: score.scorePct,
             correct: score.correct,
             total: score.total,
-            passed: score.scorePct >= 80,
+            passed: score.scorePct >= 20,
             at: new Date().toISOString()
           });
           try { if (!isFreshPending) sessionStorage.setItem(passiveGuardKey, '1'); } catch {}
-          if (savedLo?.added && score.scorePct < 80) {
+          if (savedLo?.added && score.scorePct < 20) {
             const st = QuizCollector.lockout.computeStatus(savedLo.log, topicKey);
             if (st.failCount >= 1) {
-              lockoutNote = `Cảnh báo mốc 80%: đã trượt ${st.failCount}/3 lượt trong 12 giờ qua (mở lại lượt cũ nhất sau ${QuizCollector.lockout.formatCountdown(st.expiresInMs)})`;
+              lockoutNote = `Cảnh báo mốc 20%: đã dưới 20% ${st.failCount}/3 lượt liên tiếp (đạt >= 20% sẽ đặt lại về 0)`;
             }
           }
         }

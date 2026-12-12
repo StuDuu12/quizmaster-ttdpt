@@ -46,10 +46,10 @@ function loadPopupBundle() {
   return ctx;
 }
 
-test('manifest is MV3-clean v3.4.17 with tabs, sidePanel, contextMenus, notifications, web-bridge, and commands alongside Nordic popup.html', () => {
+test('manifest is MV3-clean v3.4.18 with tabs, sidePanel, contextMenus, notifications, web-bridge, and commands alongside Nordic popup.html', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '3.4.17');
+  assert.equal(manifest.version, '3.4.18');
   assert.ok(manifest.background?.service_worker);
   assert.ok(Array.isArray(manifest.content_scripts) && manifest.content_scripts.length >= 2);
   for (const perm of ['storage', 'tabs', 'activeTab', 'alarms', 'sidePanel', 'contextMenus', 'notifications']) {
@@ -80,7 +80,7 @@ test('manifest is MV3-clean v3.4.17 with tabs, sidePanel, contextMenus, notifica
   assert.ok(manifest.commands?.['open-sidepanel'], 'Missing open-sidepanel command');
 
   const popupHtml = fs.readFileSync(path.join(extDir, 'popup.html'), 'utf8');
-  assert.match(popupHtml, />v3\.4\.17</);
+  assert.match(popupHtml, />v3\.4\.18</);
   assert.match(popupHtml, /id="btn-open-runner"/);
   assert.match(popupHtml, /class="qm-brand-hairline"/);
   assert.match(popupHtml, /stroke="#FFFFFF"/);
@@ -670,23 +670,27 @@ test('#9 + v3.0.0 DOM marking: eliminated options + inline confidence badges kee
   assert.equal(titleEl.textContent, 'Câu 1: Chọn phương án đúng?'); // title text untouched!
 });
 
-test('#18 Lockout Budget Guard computes 12h rolling fails, alerts at 1/3 and 2/3, and expires old fails', () => {
+test('#18 Lockout Budget Guard tracks consecutive <20% fails, resets on >=20%, and expires old fails', () => {
   const ctx = loadContentBundle();
   const lo = ctx.QuizCollector.lockout;
   const topicKey = 'learning2ne1.com:31';
   const baseTs = Date.parse('2026-12-05T12:00:00Z');
   const hour = 3600 * 1000;
 
+  assert.equal(lo.PASS_PCT, 20);
   let log = {};
-  log = lo.recordOutcomeInLog(log, { id: 'a0', topicKey, scorePct: 60, ts: baseTs - 13 * hour }, baseTs).log;
-  log = lo.recordOutcomeInLog(log, { id: 'a1', topicKey, scorePct: 90, ts: baseTs - 2 * hour }, baseTs).log;
+  // Old <20% attempt outside 12h window + recent 60% / 20% attempts are all SAFE
+  log = lo.recordOutcomeInLog(log, { id: 'a0', topicKey, scorePct: 10, ts: baseTs - 13 * hour }, baseTs).log;
+  log = lo.recordOutcomeInLog(log, { id: 'a1', topicKey, scorePct: 60, ts: baseTs - 6 * hour }, baseTs).log;
+  log = lo.recordOutcomeInLog(log, { id: 'a1b', topicKey, scorePct: 20, ts: baseTs - 5.5 * hour }, baseTs).log;
   let st = lo.computeStatus(log, topicKey, baseTs);
   assert.equal(st.failCount, 0);
-  assert.equal(st.passCount, 1);
+  assert.equal(st.passCount, 2);
   assert.equal(st.level, 'ok');
 
-  log = lo.recordOutcomeInLog(log, { id: 'a2', topicKey, scorePct: 70, ts: baseTs - 5 * hour }, baseTs).log;
-  const dup = lo.recordOutcomeInLog(log, { id: 'a2', topicKey, scorePct: 70, ts: baseTs - 5 * hour }, baseTs);
+  // 1st consecutive <20% -> warn 1/3
+  log = lo.recordOutcomeInLog(log, { id: 'a2', topicKey, scorePct: 10, ts: baseTs - 5 * hour }, baseTs).log;
+  const dup = lo.recordOutcomeInLog(log, { id: 'a2', topicKey, scorePct: 10, ts: baseTs - 5 * hour }, baseTs);
   assert.equal(dup.added, false);
 
   st = lo.computeStatus(log, topicKey, baseTs);
@@ -694,16 +698,33 @@ test('#18 Lockout Budget Guard computes 12h rolling fails, alerts at 1/3 and 2/3
   assert.equal(st.remainingBudget, 2);
   assert.equal(st.level, 'warn');
   assert.equal(st.expiresInMs, 7 * hour);
-  assert.match(lo.formatWarningText(st, 'Tổng quan'), /Cảnh báo mốc 80%:.*1\/3 lượt trong 12 giờ qua/);
+  assert.match(lo.formatWarningText(st, 'Tổng quan'), /Cảnh báo mốc 20%:.*1\/3 lượt liên tiếp/);
 
-  log = lo.recordOutcomeInLog(log, { id: 'a3', topicKey, scorePct: 50, ts: baseTs - 1 * hour }, baseTs).log;
+  // 2nd consecutive <20% -> danger 2/3
+  log = lo.recordOutcomeInLog(log, { id: 'a3', topicKey, scorePct: 0, ts: baseTs - 3 * hour }, baseTs).log;
   st = lo.computeStatus(log, topicKey, baseTs);
   assert.equal(st.failCount, 2);
   assert.equal(st.remainingBudget, 1);
   assert.equal(st.level, 'danger');
   assert.equal(st.expiresInMs, 7 * hour);
-  assert.match(lo.formatWarningText(st, 'Tổng quan'), /Báo động đỏ mốc 80%:.*2\/3 lượt trong 12 giờ qua/);
+  assert.match(lo.formatWarningText(st, 'Tổng quan'), /Báo động đỏ mốc 20%:.*2\/3 lượt liên tiếp/);
   assert.match(lo.formatCountdown(st.expiresInMs), /^7g 00p 00s$/);
+
+  // Achieving >=20% (e.g. 20% or 50%) immediately resets consecutive streak to 0!
+  log = lo.recordOutcomeInLog(log, { id: 'a4', topicKey, scorePct: 20, ts: baseTs - 2 * hour }, baseTs).log;
+  st = lo.computeStatus(log, topicKey, baseTs);
+  assert.equal(st.failCount, 0);
+  assert.equal(st.level, 'ok');
+
+  // 3 consecutive <20% after reset -> danger 3/3 (remainingBudget 0)
+  log = lo.recordOutcomeInLog(log, { id: 'a5', topicKey, scorePct: 10, ts: baseTs - 1.5 * hour }, baseTs).log;
+  log = lo.recordOutcomeInLog(log, { id: 'a6', topicKey, scorePct: 0, ts: baseTs - 1 * hour }, baseTs).log;
+  log = lo.recordOutcomeInLog(log, { id: 'a7', topicKey, scorePct: 10, ts: baseTs - 0.5 * hour }, baseTs).log;
+  st = lo.computeStatus(log, topicKey, baseTs);
+  assert.equal(st.failCount, 3);
+  assert.equal(st.remainingBudget, 0);
+  assert.equal(st.level, 'danger');
+  assert.match(lo.formatWarningText(st, 'Tổng quan'), /Báo động đỏ mốc 20%:.*3\/3 lượt liên tiếp/);
 });
 
 test('#20 Multi-Course Profiles extracts and merges courses dynamically without overwriting real titles', () => {

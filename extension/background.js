@@ -432,12 +432,19 @@ async function updateBadge() {
     const buckets = Array.isArray(log) ? [log] : Object.values(log);
     for (const entries of buckets) {
       if (!Array.isArray(entries)) continue;
-      const fails = entries.filter(e => {
-        const ts = typeof e?.at === 'number' ? e.at : (Date.parse(e?.at || '') || 0);
-        const failed = e?.passed === false || (typeof e?.pct === 'number' && e.pct < 80);
-        return failed && ts >= cutoff;
-      }).length;
-      if (fails >= 2) { highAlert = true; break; }
+      const recent = entries
+        .map(e => ({ e, ts: Number.isFinite(Number(e?.ts)) ? Number(e.ts) : (typeof e?.at === 'number' ? e.at : (Date.parse(e?.at || '') || 0)) }))
+        .filter(x => x.ts >= cutoff)
+        .sort((a, b) => a.ts - b.ts);
+      let streak = 0;
+      for (let i = recent.length - 1; i >= 0; i--) {
+        const e = recent[i].e;
+        const pct = Number(e?.scorePct ?? e?.pct);
+        const failed = Number.isFinite(pct) ? pct < 20 : e?.passed === false;
+        if (failed) streak++;
+        else break;
+      }
+      if (streak >= 2) { highAlert = true; break; }
     }
   }
   const text = highAlert ? '!' : (total > 0 ? (total > 999 ? '999+' : String(total)) : '');
@@ -781,13 +788,21 @@ function computeLockoutForTopicKey(log, topicKey, nowMs = Date.now()) {
   const recent = list
     .filter(item => item && Number(item.ts) > windowStart && Number(item.ts) <= nowMs + 60000)
     .sort((a, b) => a.ts - b.ts);
-  const fails = recent.filter(item => !item.passed && Number(item.scorePct) < 80);
+  const isFail = item => {
+    const pct = Number(item?.scorePct ?? item?.pct);
+    return Number.isFinite(pct) ? pct < 20 : item?.passed === false;
+  };
+  const fails = [];
+  for (let i = recent.length - 1; i >= 0; i--) {
+    if (isFail(recent[i])) fails.unshift(recent[i]);
+    else break;
+  }
   const oldestFailTs = fails.length ? Number(fails[0].ts) : null;
   const expiresAt = oldestFailTs ? oldestFailTs + 12 * 60 * 60 * 1000 : null;
   return {
     topicKey,
     failCount: fails.length,
-    passCount: recent.length - fails.length,
+    passCount: recent.filter(item => !isFail(item)).length,
     remainingBudget: Math.max(0, 3 - fails.length),
     maxFails: 3,
     expiresAt,
@@ -1083,8 +1098,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.17';
-      return { ok: true, runnerApiVersion: '3.4.17', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.18';
+      return { ok: true, runnerApiVersion: '3.4.18', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 
@@ -1129,8 +1144,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.17';
-      return { ok: true, runnerApiVersion: '3.4.17', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.18';
+      return { ok: true, runnerApiVersion: '3.4.18', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 

@@ -382,7 +382,7 @@ describe('v3.4.0 MV3 Service Worker 3-Topic Runner E2E orchestration', () => {
     const now = Date.now();
     h.storage.quizmaster_lockout_log = {
       'learning2ne1.com:34': Array.from({ length: 8 }, (_, idx) => ({
-        id: `f${idx}`, topicKey: 'learning2ne1.com:34', ts: now - (idx + 1) * 10000, scorePct: 60, passed: false
+        id: `f${idx}`, topicKey: 'learning2ne1.com:34', ts: now - (idx + 1) * 10000, scorePct: 10, passed: false
       }))
     };
     const stillRunning34 = await h.send({
@@ -429,7 +429,7 @@ describe('v3.4.0 MV3 Service Worker 3-Topic Runner E2E orchestration', () => {
     const after = await h.send({ type: 'quizmaster_runner_get_state' });
     assert.equal(after.state.active, false);
     assert.equal(after.state.topics['31'].tabId, null);
-    assert.equal(after.runnerApiVersion, '3.4.17');
+    assert.equal(after.runnerApiVersion, '3.4.18');
   });
 
   test('Background SW auto-joins QM_WEB_CONFIG.defaultGroup on fresh browser profile and handles quizmaster_sync_if_stale', async () => {

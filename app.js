@@ -142,7 +142,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     let swReloaded = false;
     const reloadOnSwUpdate = ver => {
       if (swReloaded) return;
-      const tag = String(ver || 'v3.4.17');
+      const tag = String(ver || 'v3.4.18');
       try {
         if (sessionStorage.getItem('qm_sw_reloaded') === tag) return;
         sessionStorage.setItem('qm_sw_reloaded', tag);
@@ -151,7 +151,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       location.reload();
     };
     navigator.serviceWorker.addEventListener?.('controllerchange', () => {
-      if (hadController) reloadOnSwUpdate('v3.4.17');
+      if (hadController) reloadOnSwUpdate('v3.4.18');
     });
     navigator.serviceWorker.addEventListener?.('message', ev => {
       if (ev.data?.type === 'QUIZMASTER_SW_UPDATED') reloadOnSwUpdate(ev.data.version);
@@ -6613,7 +6613,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       { category: 'Công cụ', title: 'Xem Thống kê độ phủ, 417-Tile & Kế hoạch thi', subtitle: 'Độ phủ chủ đề, đồng thuận AI, bản đồ 417 câu', run: () => openAnalyticsDashboard() },
       { category: 'Công cụ', title: 'Kiểm tra sức khỏe & Sao lưu 5 mốc (SHA-256)', subtitle: 'Supabase, Telemetry, bộ nhớ ảnh, khôi phục nhanh', run: () => openHealthBackupModal() },
       { category: 'Công cụ', title: 'Mở Hướng dẫn nhanh 4 bước (Onboarding)', run: () => UI?.openOnboardingModal?.() },
-      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.17', run: () => UI?.openChangelogModal?.('3.4.17') },
+      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.18', run: () => UI?.openChangelogModal?.('3.4.18') },
       { category: 'Công cụ', title: 'Thu gọn / mở rộng thanh bộ lọc bên trái', shortcut: '[', run: () => UI?.display?.toggleSidebar?.() },
       { category: 'Công cụ', title: 'Đổi giao diện Sáng / Tối / Giấy ấm', subtitle: `Hiện tại: ${UI?.theme?.label?.() || 'Sáng'}`, run: () => UI?.theme?.cycle?.() },
       { category: 'Công cụ', title: 'Đổi mật độ thẻ: Thoáng / Gọn', subtitle: `Hiện tại: ${UI?.display?.get?.().density === 'compact' ? 'Gọn' : 'Thoáng'}`, run: () => UI?.display?.setDensity?.(UI.display.get().density === 'compact' ? 'comfortable' : 'compact') },
@@ -6872,7 +6872,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById('btn-header-projector')?.addEventListener('click', () => { closeTools(); openProjectorForKho(); });
     document.getElementById('btn-header-shortcuts')?.addEventListener('click', () => { closeTools(); UI.openShortcutsModal(); });
     document.getElementById('btn-header-onboarding')?.addEventListener('click', () => { closeTools(); UI.openOnboardingModal?.(); });
-    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.17'); });
+    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.18'); });
     document.getElementById('kho-focus-triage')?.addEventListener('click', () => openFocusTriage(0));
     document.getElementById('kho-add-question')?.addEventListener('click', () => openManualQuestionModal(null));
     document.getElementById('kho-dedup-btn')?.addEventListener('click', () => openNearDuplicateModal());
@@ -7291,14 +7291,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     window.addEventListener('hashchange', () => { handleHashDeepLink().catch(() => {}); });
     handleHashDeepLink().catch(() => {});
 
-    // 5. One-time What's New (v3.4.17) check
+    // 5. One-time What's New (v3.4.18) check
     try {
       const seen = localStorage.getItem('qm_changelog_seen');
-      if (seen && seen !== '3.4.17' && UI?.openChangelogModal) {
+      if (seen && seen !== '3.4.18' && UI?.openChangelogModal) {
         // Show only for upgrading users who already used an earlier version
-        UI.openChangelogModal('3.4.17');
+        UI.openChangelogModal('3.4.18');
       } else if (!seen) {
-        localStorage.setItem('qm_changelog_seen', '3.4.17');
+        localStorage.setItem('qm_changelog_seen', '3.4.18');
       }
     } catch {}
     initRunnerMonitorUI();
@@ -7362,7 +7362,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             ok: false,
             staleSw: isStale,
             error: isStale
-              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.17). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
+              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.18). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
               : msg
           };
         });
@@ -7611,7 +7611,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (topicPhase === 'lms_locked') return 'LMS đã khóa';
     const fails = Number(lo?.failCount) || 0;
     if (!earlyGuardOn) {
-      return fails > 0 ? `<80% (12h): ${fails}` : 'Mở bình thường';
+      return fails > 0 ? `<20% liên tiếp: ${fails}/3` : 'Mở bình thường';
     }
     if (fails >= 2) return `Dừng sớm ${fails}/3`;
     if (fails === 1) return `Cảnh báo 1/3`;
@@ -7633,7 +7633,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       } else if (connected) {
         connPill.className = 'qm-runner-conn-pill is-connected';
         connPill.textContent = extStore
-          ? (runnerSwVerified ? 'Extension v3.4.17 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
+          ? (runnerSwVerified ? 'Extension v3.4.18 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
           : `Vercel ↔ Extension${runnerBridgeVersion ? ' v' + runnerBridgeVersion : ''} · Tự động đầy đủ`;
       } else {
         connPill.className = 'qm-runner-conn-pill is-connected';
@@ -7777,7 +7777,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       } else if (topic.phase === 'locked_guard') {
         screenContent = `<div class="qm-topic-empty-screen">
           <strong>Đã tự dừng bảo vệ khóa 12 giờ</strong>
-          <span>${escapeHtml(topic.pauseReason || 'Chủ đề đã trượt >= 2/3 lượt (<80%) trong 12 giờ qua.')}</span>
+          <span>${escapeHtml(topic.pauseReason || 'Chủ đề đã dưới 20% >= 2/3 lượt liên tiếp.')}</span>
         </div>`;
       } else if (topic.phase === 'completed') {
         screenContent = `<div class="qm-topic-empty-screen">
@@ -7819,7 +7819,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           </div>
           <div class="qm-topic-status-row">
             <span class="qm-topic-phase-pill tone-${escapeHtml(meta.tone)}">${escapeHtml(meta.label)}</span>
-            <span class="qm-topic-lockout-pill${loClass}" title="${earlyGuardOn ? 'Đang bật chế độ dừng sớm >= 2/3 lượt <80% trong 12h' : 'Số lượt <80% trong 12h qua (không chặn chạy; chỉ dừng khi hệ thống LMS thực sự khóa)'}">${escapeHtml(formatLockoutShort(lo, topic.phase, earlyGuardOn))}</span>
+            <span class="qm-topic-lockout-pill${loClass}" title="${earlyGuardOn ? 'Đang bật chế độ dừng sớm >= 2/3 lượt <20% liên tiếp' : 'Số lượt <20% liên tiếp (dưới 20% quá 3 lần liên tiếp mới bị khóa; đạt >=20% tự đặt lại về 0)'}">${escapeHtml(formatLockoutShort(lo, topic.phase, earlyGuardOn))}</span>
           </div>
           <div class="qm-topic-status-text" data-runner-status="${escapeHtml(bitId)}">${escapeHtml(topic.statusText || meta.label)}</div>
         </header>

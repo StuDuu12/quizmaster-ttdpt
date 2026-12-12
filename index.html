@@ -116,7 +116,7 @@
               <div class="qm-menu-sep"></div>
               <button type="button" class="qm-menu-item" id="btn-header-shortcuts"><span>Phím tắt bàn phím</span><kbd class="qm-kbd">?</kbd></button>
               <button type="button" class="qm-menu-item" id="btn-header-onboarding"><span>Hướng dẫn nhanh 4 bước</span></button>
-              <button type="button" class="qm-menu-item" id="btn-header-changelog"><span>Có gì mới (v3.4.17)</span></button>
+              <button type="button" class="qm-menu-item" id="btn-header-changelog"><span>Có gì mới (v3.4.18)</span></button>
             </div>
           </div>
         </details>
@@ -986,9 +986,9 @@
             <input type="number" id="runner-delay-sec" class="qm-runner-num" min="1" max="30" value="3">
             <span>giây</span>
           </label>
-          <label class="qm-runner-ctrl qm-runner-check" title="Mặc định TẮT: hệ thống cứ chạy liên tục cho đến khi learning2ne1.com thực sự báo khóa. Bật ô này nếu muốn tự dừng sớm khi >= 2/3 lượt <80% trong 12 giờ qua.">
+          <label class="qm-runner-ctrl qm-runner-check" title="Mặc định TẮT: hệ thống cứ chạy liên tục cho đến khi learning2ne1.com thực sự báo khóa. Bật ô này nếu muốn tự dừng sớm khi dưới 20% >= 2/3 lượt liên tiếp.">
             <input type="checkbox" id="runner-guard-lockout">
-            <span>Dừng sớm khi &gt;= 2/3 lượt &lt;80%</span>
+            <span>Dừng sớm khi &gt;= 2/3 lượt &lt;20% liên tiếp</span>
           </label>
           <label class="qm-runner-ctrl qm-runner-check" title="Tự động dừng một chủ đề khi toàn bộ câu hỏi trong chủ đề đó đã được chốt">
             <input type="checkbox" id="runner-pause-100" checked>

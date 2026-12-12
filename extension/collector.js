@@ -34,13 +34,20 @@
   }
 
   // =========================================================================
-  // #18 LOCKOUT BUDGET GUARD (12-hour rolling window, <80% fail tracker)
+  // #18 LOCKOUT BUDGET GUARD (12-hour window, <20% consecutive fail tracker)
   // =========================================================================
   const LOCKOUT_KEY = 'quizmaster_lockout_log';
   const LOCKOUT_WINDOW_MS = 12 * 60 * 60 * 1000;
   const LOCKOUT_PRUNE_MS = 48 * 60 * 60 * 1000;
-  const LOCKOUT_PASS_PCT = 80;
+  const LOCKOUT_PASS_PCT = 20;
   const LOCKOUT_MAX_FAILS = 3;
+
+  function isLockoutFailEntry(item) {
+    if (!item || typeof item !== 'object') return false;
+    const pct = Number(item.scorePct ?? item.pct);
+    if (Number.isFinite(pct)) return pct < LOCKOUT_PASS_PCT;
+    return item.passed === false;
+  }
 
   function normalizeLockoutEntry(entry, nowMs = Date.now()) {
     if (!entry || !entry.topicKey) return null;
@@ -48,7 +55,7 @@
     if (!Number.isFinite(scorePct) || scorePct < 0 || scorePct > 100) return null;
     const ts = Number.isFinite(Number(entry.ts)) ? Number(entry.ts)
       : entry.at && Number.isFinite(Date.parse(entry.at)) ? Date.parse(entry.at) : nowMs;
-    const passed = typeof entry.passed === 'boolean' ? entry.passed : scorePct >= LOCKOUT_PASS_PCT;
+    const passed = scorePct >= LOCKOUT_PASS_PCT;
     const id = String(entry.id || `lo-${entry.topicKey}-${Math.floor(ts / 5000)}-${Math.round(scorePct)}`);
     return {
       id,
@@ -87,8 +94,13 @@
     const recent = list
       .filter(item => item && Number(item.ts) > windowStart && Number(item.ts) <= nowMs + 60000)
       .sort((a, b) => a.ts - b.ts);
-    const fails = recent.filter(item => !item.passed && Number(item.scorePct) < LOCKOUT_PASS_PCT);
-    const passCount = recent.length - fails.length;
+    // Dưới 20% quá 3 lần liên tiếp mới bị khóa; bất kỳ lượt >= 20% nào sẽ đặt lại chuỗi liên tiếp về 0.
+    const fails = [];
+    for (let i = recent.length - 1; i >= 0; i--) {
+      if (isLockoutFailEntry(recent[i])) fails.unshift(recent[i]);
+      else break;
+    }
+    const passCount = recent.filter(item => !isLockoutFailEntry(item)).length;
     const failCount = fails.length;
     const remainingBudget = Math.max(0, LOCKOUT_MAX_FAILS - failCount);
     const oldestFailTs = fails.length ? Number(fails[0].ts) : null;
@@ -126,12 +138,12 @@
     const prefix = topicTitle ? `[${Q.clean(topicTitle)}] ` : '';
     const cd = formatCountdown(status.expiresInMs);
     if (status.failCount >= LOCKOUT_MAX_FAILS) {
-      return `Báo động đỏ mốc 80%: ${prefix}đã trượt ${status.failCount}/${LOCKOUT_MAX_FAILS} lượt trong 12 giờ qua (nguy cơ khóa 12 giờ; chờ lượt cũ nhất hết hạn sau ${cd}).`;
+      return `Báo động đỏ mốc 20%: ${prefix}đã dưới 20% ${status.failCount}/${LOCKOUT_MAX_FAILS} lượt liên tiếp (nguy cơ bị hệ thống khóa; đạt >= 20% để đặt lại hoặc chờ ${cd}).`;
     }
     if (status.failCount === 2) {
-      return `Báo động đỏ mốc 80%: ${prefix}đã trượt 2/3 lượt trong 12 giờ qua (chỉ còn 1 lượt cuối; lượt cũ nhất hết hạn sau ${cd}).`;
+      return `Báo động đỏ mốc 20%: ${prefix}đã dưới 20% 2/3 lượt liên tiếp (cẩn thận lượt tiếp theo; đạt >= 20% sẽ đặt lại về 0, lượt cũ hết hạn sau ${cd}).`;
     }
-    return `Cảnh báo mốc 80%: ${prefix}đã trượt 1/3 lượt trong 12 giờ qua (còn 2 lượt dự phòng; lượt cũ nhất hết hạn sau ${cd}).`;
+    return `Cảnh báo mốc 20%: ${prefix}đã dưới 20% 1/3 lượt liên tiếp (đạt >= 20% sẽ đặt lại về 0; lượt cũ hết hạn sau ${cd}).`;
   }
 
   async function readLockoutLog() {
@@ -162,7 +174,7 @@
     container.replaceChildren();
     const head = document.createElement('div');
     head.className = 'qm-lockout-head';
-    head.textContent = maxFails >= 2 ? 'BÁO ĐỘNG ĐỎ: NGUY CƠ KHÓA 12 GIỜ' : 'CẢNH BÁO NGÂN SÁCH MỐC 80%';
+    head.textContent = maxFails >= 2 ? 'BÁO ĐỘNG ĐỎ: NGUY CƠ KHÓA (DƯỚI 20% LIÊN TIẾP)' : 'CẢNH BÁO MỐC 20% LIÊN TIẾP';
     container.appendChild(head);
     const list = document.createElement('ul');
     list.className = 'qm-lockout-list';

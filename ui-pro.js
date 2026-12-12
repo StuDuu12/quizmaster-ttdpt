@@ -6420,6 +6420,9 @@
 
   /* --- In-App What's New Changelog Modal --- */
   const CHANGELOG_ENTRIES = {
+    '3.4.18': [
+      { group: 'Cap nhat dung luat khoa LMS: duoi 20% qua 3 lan lien tiep moi bi khoa', items: ['Dieu chinh nguong canh bao khoa tu <80% sang <20% lien tiep (LOCKOUT_PASS_PCT = 20) tren ca thanh canh bao learning2ne1.com, bieu tuong Extension va man hinh Chay 3 Topic', 'Chi tinh chuoi luot <20% lien tiep gan nhat: bat ky luot nao dat >= 20% se tu dong dat lai chuoi canh bao ve 0 va loai bo bao dong gia tu cac luot 30%-70% cu'] }
+    ],
     '3.4.17': [
       { group: 'Tu dong go badge "Cau sai" khi chot dap an dung & chong spam loi WebSocket', items: ['Khi nguoi dung khac tim duoc dap an dung va bam Chot dap an (hoac sua dap an trong Kho), badge "Cau sai" tu dong bien mat ngay lap tuc; neu dap an do sau nay van bi he thong % chung minh sai thi tu dong bo chot va gan lai badge "Cau sai"', 'Khong chan chot nham tu trang thai proven_wrong cu da het hieu luc va cap nhat the tai cho khong can F5', 'Gioi han thu lai WebSocket Realtime ban dau (toi da 2 lan) roi chuyen em sang che do Dong bo 15s (HTTP) de khong bao loi WebSocket lien tuc trong Console'] }
     ],
@@ -6525,10 +6528,10 @@
 
   let activeChangelog = null;
 
-  function openChangelogModal(version = '3.4.17', opts = {}) {
+  function openChangelogModal(version = '3.4.18', opts = {}) {
     if (!hasDom()) return null;
     if (activeChangelog) activeChangelog.close();
-    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.17'];
+    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.18'];
 
     const backdrop = document.createElement('div');
     backdrop.className = 'qm-modal-backdrop';
