@@ -116,7 +116,7 @@
               <div class="qm-menu-sep"></div>
               <button type="button" class="qm-menu-item" id="btn-header-shortcuts"><span>Phím tắt bàn phím</span><kbd class="qm-kbd">?</kbd></button>
               <button type="button" class="qm-menu-item" id="btn-header-onboarding"><span>Hướng dẫn nhanh 4 bước</span></button>
-              <button type="button" class="qm-menu-item" id="btn-header-changelog"><span>Có gì mới (v3.4.18)</span></button>
+              <button type="button" class="qm-menu-item" id="btn-header-changelog"><span>Có gì mới (v3.4.19)</span></button>
             </div>
           </div>
         </details>
@@ -976,6 +976,10 @@
             <span>Chờ nộp</span>
             <input type="number" id="runner-submit-delay" class="qm-runner-num" min="2" max="30" value="3">
             <span>giây</span>
+          </label>
+          <label class="qm-runner-ctrl qm-runner-check" title="Chế độ dò đáp án chuẩn từ hệ thống (0 rủi ro khóa): tự giữ 2 câu đã chứng minh Đúng (neo 20%) + 1 câu thử nghiệm chưa biết (để trống 7 câu còn lại). Nộp ra 30% = chứng minh 100% ĐÚNG & tự chốt ngay; nộp ra 20% = chứng minh 100% SAI & tự loại trừ.">
+            <input type="checkbox" id="runner-probe-mode">
+            <span>Dò đáp án hệ thống (2 neo 20% + 1 thử)</span>
           </label>
           <label class="qm-runner-ctrl qm-runner-check" title="Sau khi nộp bài và trang kết quả được ghi nhận, tự bấm Tiếp tục luyện tập để sang lượt tiếp theo">
             <input type="checkbox" id="runner-auto-advance" checked>

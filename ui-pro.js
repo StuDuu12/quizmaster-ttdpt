@@ -6420,6 +6420,9 @@
 
   /* --- In-App What's New Changelog Modal --- */
   const CHANGELOG_ENTRIES = {
+    '3.4.19': [
+      { group: 'Che do Thu nghiem Do dap an chuan he thong (2 neo 20% + 1 thu, 0 rui ro khoa)', items: ['Tan dung luat khoa LMS (duoi 20% qua 3 lan lien tiep moi bi khoa): them thuat toan planIsolationProbe tu dong giu dung 2 cau da chung minh Dung (neo 20%) + 1 cau thu nghiem chua biet (de trong 7 cau con lai). Nop ra 30% = chung minh 100% DUNG & tu chot ngay; nop ra 20% = chung minh 100% SAI & tu loai tru, ket hop loai tru N-1 de chot dap an dung ma khong bao gio cham chuoi khoa <20%', 'Tu dong khoi tao an toan (0/1 neo + 1 thu) cho chu de moi chua du 2 cau neo va tu chuyen dien du bai khi chuoi >= 2/3 luot <20% de dat lai chuoi an toan', 'Them nut 1 cham "Do dap an he thong (2 neo + 1 thu)" ngay tren HUD trang luyentap.php va tuy chon "Do dap an he thong (2 neo 20% + 1 thu)" trong tab Chay 3 Topic de chay tu dong lien tuc 3 tab'] }
+    ],
     '3.4.18': [
       { group: 'Cap nhat dung luat khoa LMS: duoi 20% qua 3 lan lien tiep moi bi khoa', items: ['Dieu chinh nguong canh bao khoa tu <80% sang <20% lien tiep (LOCKOUT_PASS_PCT = 20) tren ca thanh canh bao learning2ne1.com, bieu tuong Extension va man hinh Chay 3 Topic', 'Chi tinh chuoi luot <20% lien tiep gan nhat: bat ky luot nao dat >= 20% se tu dong dat lai chuoi canh bao ve 0 va loai bo bao dong gia tu cac luot 30%-70% cu'] }
     ],
@@ -6528,10 +6531,10 @@
 
   let activeChangelog = null;
 
-  function openChangelogModal(version = '3.4.18', opts = {}) {
+  function openChangelogModal(version = '3.4.19', opts = {}) {
     if (!hasDom()) return null;
     if (activeChangelog) activeChangelog.close();
-    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.18'];
+    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.19'];
 
     const backdrop = document.createElement('div');
     backdrop.className = 'qm-modal-backdrop';

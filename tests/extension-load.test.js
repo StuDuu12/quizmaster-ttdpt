@@ -46,10 +46,10 @@ function loadPopupBundle() {
   return ctx;
 }
 
-test('manifest is MV3-clean v3.4.18 with tabs, sidePanel, contextMenus, notifications, web-bridge, and commands alongside Nordic popup.html', () => {
+test('manifest is MV3-clean v3.4.19 with tabs, sidePanel, contextMenus, notifications, web-bridge, and commands alongside Nordic popup.html', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, '3.4.18');
+  assert.equal(manifest.version, '3.4.19');
   assert.ok(manifest.background?.service_worker);
   assert.ok(Array.isArray(manifest.content_scripts) && manifest.content_scripts.length >= 2);
   for (const perm of ['storage', 'tabs', 'activeTab', 'alarms', 'sidePanel', 'contextMenus', 'notifications']) {
@@ -80,7 +80,7 @@ test('manifest is MV3-clean v3.4.18 with tabs, sidePanel, contextMenus, notifica
   assert.ok(manifest.commands?.['open-sidepanel'], 'Missing open-sidepanel command');
 
   const popupHtml = fs.readFileSync(path.join(extDir, 'popup.html'), 'utf8');
-  assert.match(popupHtml, />v3\.4\.18</);
+  assert.match(popupHtml, />v3\.4\.19</);
   assert.match(popupHtml, /id="btn-open-runner"/);
   assert.match(popupHtml, /class="qm-brand-hairline"/);
   assert.match(popupHtml, /stroke="#FFFFFF"/);

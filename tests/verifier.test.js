@@ -1122,3 +1122,135 @@ test('clearing 8 locked questions and leaving 2 draft answers in a 10-question a
   assert.equal(dedPass.provenTrue['site:learning2ne1.com:id:3009']?.sig, 'mc:x');
   assert.equal(dedPass.provenTrue['site:learning2ne1.com:id:3010']?.sig, 'mc:m');
 });
+
+test('planIsolationProbe builds 2-anchor 20%/30% zero-lockout oracle, bootstraps safely, recovers at streak>=2, and proves answers via solveAttempts', () => {
+  const qs = Array.from({ length: 10 }, (_, idx) => ({
+    questionId: String(4001 + idx),
+    type: 'multiplechoice',
+    selectionMode: 'single',
+    question: `Câu thử nghiệm ${idx + 1}?`,
+    options: ['OptA', 'OptB', 'OptC', 'OptD'],
+    sourceUrl: 'https://learning2ne1.com/view/luyentap.php?id_khoa_hoc=8&id_learning_bit_khoa_hoc=31'
+  }));
+  const keyOf = q => `site:learning2ne1.com:id:${q.questionId}`;
+  const qByKey = Object.fromEntries(qs.map(q => [keyOf(q), q]));
+
+  // 1) Bootstrap mode when 0 gold anchors and streak < 2 -> 0 anchors + 1 target (0%/10% exact oracle)
+  const boot = QuizVerifier.planIsolationProbe(qs, {
+    answersByKey: { [keyOf(qs[2])]: { value: { choices: ['OptB'] }, locked: false } },
+    deduction: {},
+    lockoutFailCount: 0,
+    keyOf
+  });
+  assert.equal(boot.mode, 'isolated_bootstrap');
+  assert.equal(boot.anchors.length, 0);
+  assert.equal(boot.target.index, 2);
+  assert.equal(boot.filledCount, 1);
+  assert.equal(boot.clearedIndices.length, 9);
+
+  // 2) Streak protection when <2 gold anchors and lockoutFailCount >= 2 -> recovery_full (avoid 3rd <20%!)
+  const rec = QuizVerifier.planIsolationProbe(qs, {
+    answersByKey: {},
+    deduction: {},
+    lockoutFailCount: 2,
+    keyOf
+  });
+  assert.equal(rec.mode, 'recovery_full');
+  assert.equal(rec.filledCount, 10);
+
+  // 3) Safe 2-anchor oracle when >=2 gold anchors exist -> prioritizes 2-remaining-option MC (guaranteed 1-shot N-1 proof!)
+  const k0 = keyOf(qs[0]), k1 = keyOf(qs[1]), k5 = keyOf(qs[5]);
+  const sigA = QuizVerifier.canonicalAnswer(qs[0], { choices: ['OptA'] });
+  const sigB = QuizVerifier.canonicalAnswer(qs[5], { choices: ['OptB'] });
+  const sigC = QuizVerifier.canonicalAnswer(qs[5], { choices: ['OptC'] });
+  const baseDed = {
+    provenTrue: {
+      [k0]: { sig: sigA, value: { choices: ['OptA'] } },
+      [k1]: { sig: sigA, value: { choices: ['OptA'] } }
+    },
+    provenFalse: {
+      [k5]: [
+        { sig: sigA, value: { choices: ['OptA'] } },
+        { sig: sigB, value: { choices: ['OptB'] } }
+      ]
+    }
+  };
+  const safe = QuizVerifier.planIsolationProbe(qs, {
+    answersByKey: {},
+    deduction: baseDed,
+    lockoutFailCount: 2, // Even at streak=2, 2 gold anchors guarantee >=20% so safe oracle runs!
+    keyOf
+  });
+  assert.equal(safe.mode, 'isolated_safe');
+  assert.equal(safe.anchors.length, 2);
+  assert.equal(safe.target.index, 5, 'Must prioritize 2-remaining-option MC question #6');
+  assert.deepEqual(safe.target.value, { choices: ['OptC'] }, 'Must skip eliminated OptA/OptB and pick OptC');
+  assert.equal(safe.filledCount, 3);
+  assert.equal(safe.minExpectedPct, 20);
+  assert.equal(safe.truePct, 30);
+
+  // 4) End-to-end mathematical proof with solveAttempts:
+  //    Anchor k0 & k1 are serverProven; submit 2 anchors + OptC on k5:
+  const probeItems = qs.map((q, idx) => {
+    const k = keyOf(q);
+    const val = safe.fillMap[idx] || null;
+    return { key: k, value: val, sig: val ? QuizVerifier.canonicalAnswer(q, val) : null };
+  });
+  const serverProven = {
+    [k0]: { sig: sigA, value: { choices: ['OptA'] } },
+    [k1]: { sig: sigA, value: { choices: ['OptA'] } }
+  };
+
+  // 30% (3/10) -> proves OptC 100% TRUE!
+  const solvedTrue = QuizVerifier.solveAttempts([{
+    id: 'att-oracle-30',
+    total: 10,
+    correct: 3,
+    scorePct: 30,
+    source: 'percent',
+    scoreParserVersion: 2,
+    items: probeItems
+  }], { questionsByKey: qByKey, serverProven });
+  assert.equal(solvedTrue.provenTrue[k5]?.sig, sigC);
+
+  // 20% (2/10) -> proves OptC 100% FALSE (and combined with prior OptA/OptB eliminations, N-1 proves OptD 100% TRUE!)
+  const solvedFalseAndN1 = QuizVerifier.solveAttempts([
+    {
+      id: 'att-prev-elim-a',
+      total: 10,
+      correct: 2,
+      scorePct: 20,
+      source: 'percent',
+      scoreParserVersion: 2,
+      items: [
+        { key: k0, value: { choices: ['OptA'] }, sig: sigA },
+        { key: k1, value: { choices: ['OptA'] }, sig: sigA },
+        { key: k5, value: { choices: ['OptA'] }, sig: sigA }
+      ]
+    },
+    {
+      id: 'att-prev-elim-b',
+      total: 10,
+      correct: 2,
+      scorePct: 20,
+      source: 'percent',
+      scoreParserVersion: 2,
+      items: [
+        { key: k0, value: { choices: ['OptA'] }, sig: sigA },
+        { key: k1, value: { choices: ['OptA'] }, sig: sigA },
+        { key: k5, value: { choices: ['OptB'] }, sig: sigB }
+      ]
+    },
+    {
+      id: 'att-oracle-20',
+      total: 10,
+      correct: 2,
+      scorePct: 20,
+      source: 'percent',
+      scoreParserVersion: 2,
+      items: probeItems
+    }
+  ], { questionsByKey: qByKey, serverProven });
+  const sigD = QuizVerifier.canonicalAnswer(qs[5], { choices: ['OptD'] });
+  assert.equal(solvedFalseAndN1.provenTrue[k5]?.sig, sigD, 'N-1 elimination must automatically prove OptD 100% TRUE after 3 safe 20% probes!');
+});

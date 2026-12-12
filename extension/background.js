@@ -886,13 +886,15 @@ async function openOrReuseTopicTab(state, bitId, opts = {}) {
         }
       }
       if (opts.triggerFill) {
+        const useProbe = state.probeMode === true;
+        const loMap = useProbe ? await readLockoutStatusesForState(state) : {};
         topic.phase = 'filling';
-        topic.statusText = 'Đang chạy Điền cả bài theo Kho...';
+        topic.statusText = useProbe ? 'Đang chạy Dò đáp án hệ thống (2 neo 20% + 1 thử)...' : 'Đang chạy Điền cả bài theo Kho...';
         topic.lastUpdatedAt = nowIso;
-        topic.logs = QuizRunner.appendTopicLog(topic.logs, 'Gửi lệnh Điền cả bài theo Kho', 'info');
+        topic.logs = QuizRunner.appendTopicLog(topic.logs, useProbe ? 'Gửi lệnh Dò đáp án hệ thống (2 neo + 1 thử)' : 'Gửi lệnh Điền cả bài theo Kho', 'info');
         let sent = false;
         try {
-          const r = await chrome.tabs.sendMessage(tab.id, { type: 'quizmaster_runner_cmd', action: 'fill_all', bitId: topic.bitId });
+          const r = await chrome.tabs.sendMessage(tab.id, { type: 'quizmaster_runner_cmd', action: 'fill_all', bitId: topic.bitId, probeMode: useProbe, lockoutFailCount: Number(loMap[topic.bitId]?.failCount) || 0 });
           sent = !!r?.ok;
         } catch {}
         if (!sent) {
@@ -1098,8 +1100,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.18';
-      return { ok: true, runnerApiVersion: '3.4.18', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.19';
+      return { ok: true, runnerApiVersion: '3.4.19', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 
@@ -1112,6 +1114,7 @@ async function handleRunnerMessage(message, sender) {
       if (typeof patch.autoFillOnLoad === 'boolean') state.autoFillOnLoad = patch.autoFillOnLoad;
       if (typeof patch.autoSubmit === 'boolean') state.autoSubmit = patch.autoSubmit;
       if (patch.autoSubmitDelaySec !== undefined) state.autoSubmitDelaySec = QuizRunner.clampSubmitDelaySec(patch.autoSubmitDelaySec);
+      if (typeof patch.probeMode === 'boolean') state.probeMode = patch.probeMode;
       if (patch.autoNextDelaySec !== undefined) state.autoNextDelaySec = QuizRunner.clampDelaySec(patch.autoNextDelaySec);
       if (typeof patch.pauseOnLockoutDanger === 'boolean') state.pauseOnLockoutDanger = patch.pauseOnLockoutDanger;
       if (typeof patch.pauseWhenAllLocked === 'boolean') state.pauseWhenAllLocked = patch.pauseWhenAllLocked;
@@ -1144,8 +1147,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.18';
-      return { ok: true, runnerApiVersion: '3.4.18', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.19';
+      return { ok: true, runnerApiVersion: '3.4.19', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 
@@ -1178,6 +1181,7 @@ async function handleRunnerMessage(message, sender) {
         if (typeof message.settings.autoFillOnLoad === 'boolean') state.autoFillOnLoad = message.settings.autoFillOnLoad;
         if (typeof message.settings.autoSubmit === 'boolean') state.autoSubmit = message.settings.autoSubmit;
         if (message.settings.autoSubmitDelaySec !== undefined) state.autoSubmitDelaySec = QuizRunner.clampSubmitDelaySec(message.settings.autoSubmitDelaySec);
+        if (typeof message.settings.probeMode === 'boolean') state.probeMode = message.settings.probeMode;
         if (message.settings.autoNextDelaySec !== undefined) state.autoNextDelaySec = QuizRunner.clampDelaySec(message.settings.autoNextDelaySec);
         if (typeof message.settings.pauseOnLockoutDanger === 'boolean') state.pauseOnLockoutDanger = message.settings.pauseOnLockoutDanger;
         if (typeof message.settings.pauseWhenAllLocked === 'boolean') state.pauseWhenAllLocked = message.settings.pauseWhenAllLocked;
@@ -1326,16 +1330,18 @@ async function handleRunnerMessage(message, sender) {
       }
 
       if (action === 'fill_now') {
+        const useProbe = state.probeMode === true;
+        const loMap = useProbe ? await readLockoutStatusesForState(state) : {};
         const tab = await isTabAlive(topic.tabId);
         if (!tab) {
           await openOrReuseTopicTab(state, bitId, { activate: false, triggerFill: true, windowId: sender?.tab?.windowId });
         } else {
           topic.phase = 'filling';
-          topic.statusText = 'Đang chạy Điền cả bài theo Kho...';
-          topic.logs = QuizRunner.appendTopicLog(topic.logs, 'Chạy lại Điền cả bài theo Kho', 'info');
+          topic.statusText = useProbe ? 'Đang chạy Dò đáp án hệ thống (2 neo 20% + 1 thử)...' : 'Đang chạy Điền cả bài theo Kho...';
+          topic.logs = QuizRunner.appendTopicLog(topic.logs, useProbe ? 'Chạy lại Dò đáp án hệ thống (2 neo + 1 thử)' : 'Chạy lại Điền cả bài theo Kho', 'info');
           let sent = false;
           try {
-            const r = await chrome.tabs.sendMessage(tab.id, { type: 'quizmaster_runner_cmd', action: 'fill_all', bitId });
+            const r = await chrome.tabs.sendMessage(tab.id, { type: 'quizmaster_runner_cmd', action: 'fill_all', bitId, probeMode: useProbe, lockoutFailCount: Number(loMap[bitId]?.failCount) || 0 });
             sent = !!r?.ok;
           } catch {}
           if (!sent) {
@@ -1503,11 +1509,12 @@ async function handleRunnerMessage(message, sender) {
             await writeRunnerState(state);
             return { ok: true, managed: true, bitId: topic.bitId, command: 'snapshot' };
           }
+          const useProbe = state.probeMode === true;
           topic.phase = 'filling';
-          topic.statusText = 'Đề đã mở - đang tự Điền cả bài theo Kho...';
-          topic.logs = QuizRunner.appendTopicLog(topic.logs, 'Đề mới sẵn sàng - bắt đầu Điền cả bài theo Kho', 'info');
+          topic.statusText = useProbe ? 'Đề đã mở - đang Dò đáp án hệ thống (2 neo 20% + 1 thử)...' : 'Đề đã mở - đang tự Điền cả bài theo Kho...';
+          topic.logs = QuizRunner.appendTopicLog(topic.logs, useProbe ? 'Đề mới sẵn sàng - bắt đầu Dò đáp án hệ thống (2 neo + 1 thử)' : 'Đề mới sẵn sàng - bắt đầu Điền cả bài theo Kho', 'info');
           await writeRunnerState(state);
-          return { ok: true, managed: true, bitId: topic.bitId, command: 'fill_all' };
+          return { ok: true, managed: true, bitId: topic.bitId, command: 'fill_all', probeMode: useProbe, lockoutFailCount: Number(lockouts[topic.bitId]?.failCount) || 0 };
         }
         await writeRunnerState(state);
         return { ok: true, managed: true, bitId: topic.bitId, command: 'snapshot' };

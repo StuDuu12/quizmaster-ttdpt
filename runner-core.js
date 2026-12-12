@@ -216,6 +216,7 @@
       autoFillOnLoad: opts.autoFillOnLoad !== false,
       autoSubmit: opts.autoSubmit === true,
       autoSubmitDelaySec: clampSubmitDelaySec(opts.autoSubmitDelaySec ?? 3),
+      probeMode: opts.probeMode === true,
       autoNextDelaySec: clampDelaySec(opts.autoNextDelaySec ?? 3),
       pauseOnLockoutDanger: opts.pauseOnLockoutDanger === true,
       pauseWhenAllLocked: opts.pauseWhenAllLocked !== false,
@@ -248,6 +249,7 @@
     base.autoFillOnLoad = raw.autoFillOnLoad !== false;
     base.autoSubmit = raw.autoSubmit === true;
     base.autoSubmitDelaySec = clampSubmitDelaySec(raw.autoSubmitDelaySec ?? 3);
+    base.probeMode = raw.probeMode === true;
     base.autoNextDelaySec = clampDelaySec(raw.autoNextDelaySec ?? 3);
     // v2 migration: default off for local 2/3 heuristic so runner keeps running until LMS actually locks
     base.pauseOnLockoutDanger = rawVer < 2 ? false : raw.pauseOnLockoutDanger === true;

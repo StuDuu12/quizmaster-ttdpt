@@ -3144,6 +3144,179 @@
     };
   }
 
+  /**
+   * Lập kế hoạch thử nghiệm cách ly (Isolated Oracle Probe) theo luật LMS:
+   * dưới 20% quá 3 lần liên tiếp mới bị khóa -> dùng 2 câu đã chứng minh Đúng (neo 20%)
+   * + 1 câu thử nghiệm chưa biết (để trống 7 câu còn lại):
+   *   - Nộp ra 30% -> 100% chứng minh ĐÚNG (tự chốt ngay)
+   *   - Nộp ra 20% -> 100% chứng minh SAI (tự loại trừ, không tăng chuỗi <20%)
+   */
+  function planIsolationProbe(questions = [], opts = {}) {
+    const list = Array.isArray(questions) ? questions : [];
+    const total = list.length || 10;
+    const answersByKey = opts.answersByKey || {};
+    const deduction = opts.deduction || {};
+    const lockoutFailCount = Math.max(0, Number(opts.lockoutFailCount) || 0);
+    const keyOfFn = typeof opts.keyOf === 'function'
+      ? opts.keyOf
+      : (root.QuizCore?.keyOf
+          ? q => root.QuizCore.keyOf(q)
+          : q => (q?.questionId ? `id:${q.questionId}` : String(q?.question || '')));
+
+    const provenTrue = deduction?.provenTrue || {};
+    const provenFalse = deduction?.provenFalse || {};
+    const conflicted = deduction?.conflicted || {};
+
+    const goldAnchors = [];
+    const candidates = [];
+    const allBestByIdx = {};
+
+    for (let i = 0; i < list.length; i++) {
+      const q = list[i];
+      if (!q) continue;
+      const key = keyOfFn(q);
+      const ans = answersByKey[key] || null;
+      const elimSigs = new Set((provenFalse[key] || []).map(w => w?.sig).filter(Boolean));
+      const conflictSigs = new Set((conflicted[key] || []).map(c => c?.sig).filter(Boolean));
+      const isUsable = val => {
+        if (!val) return null;
+        const sig = canonicalAnswer(q, val);
+        return sig && !elimSigs.has(sig) && !conflictSigs.has(sig) ? sig : null;
+      };
+
+      const pt = provenTrue[key];
+      const ptSig = pt?.value ? isUsable(pt.value) : null;
+      const srvSig = ans?.by === 'server' && ans?.value ? isUsable(ans.value) : null;
+
+      if (ptSig) {
+        goldAnchors.push({ index: i, key, value: pt.value, sig: ptSig, isGold: true });
+        allBestByIdx[i] = pt.value;
+        continue;
+      }
+      if (srvSig) {
+        goldAnchors.push({ index: i, key, value: ans.value, sig: srvSig, isGold: true });
+        allBestByIdx[i] = ans.value;
+        continue;
+      }
+
+      const qType = String(q.type || 'multiplechoice').toLowerCase();
+      const isSingleMc = (qType === 'multiplechoice' || qType === 'singlechoice')
+        && q.selectionMode !== 'multiple'
+        && Array.isArray(q.options)
+        && q.options.length > 0;
+      const remainingMcOpts = isSingleMc
+        ? q.options.filter(opt => Boolean(isUsable({ choices: [opt] })))
+        : [];
+
+      let pickedVal = null;
+      let source = '';
+      if (ans?.value && isUsable(ans.value)) {
+        pickedVal = ans.value;
+        source = ans.locked ? 'manual_locked' : 'draft';
+      } else if (ans?.verify?.suggested && isUsable(ans.verify.suggested)) {
+        pickedVal = ans.verify.suggested;
+        source = 'ai_suggested';
+      } else if (isSingleMc && remainingMcOpts.length > 0) {
+        const math = verifyMath(q, null);
+        if (math?.suggestedChoice && remainingMcOpts.includes(math.suggestedChoice)) {
+          pickedVal = { choices: [math.suggestedChoice] };
+          source = 'math';
+        } else {
+          pickedVal = { choices: [remainingMcOpts[0]] };
+          source = 'next_option';
+        }
+      } else if (qType === 'fill') {
+        const math = verifyMath(q, null);
+        if (math?.display && isUsable({ blanks: [String(math.display)] })) {
+          pickedVal = { blanks: [String(math.display)] };
+          source = 'math';
+        }
+      }
+
+      if (pickedVal) {
+        allBestByIdx[i] = pickedVal;
+        let priority = 50;
+        if (isSingleMc && remainingMcOpts.length === 2) priority = 100;
+        else if (source === 'manual_locked') priority = 92;
+        else if (source === 'math') priority = 88;
+        else if (source === 'draft' || source === 'ai_suggested') priority = 80;
+        else if (isSingleMc && remainingMcOpts.length > 0) priority = 70 - Math.min(10, remainingMcOpts.length);
+        candidates.push({
+          index: i,
+          key,
+          value: pickedVal,
+          source,
+          remainingOptions: isSingleMc ? remainingMcOpts.length : null,
+          priority
+        });
+      }
+    }
+
+    candidates.sort((a, b) => (b.priority - a.priority) || (a.index - b.index));
+
+    const fillMap = {};
+    let mode = 'all_proven';
+    let anchors = [];
+    let target = null;
+    let minExpectedPct = 0;
+    let truePct = 100;
+    let summary = '';
+
+    if (!candidates.length) {
+      mode = 'all_proven';
+      anchors = goldAnchors;
+      Object.assign(fillMap, allBestByIdx);
+      minExpectedPct = Math.round((goldAnchors.length / total) * 100);
+      truePct = minExpectedPct;
+      summary = `Toàn bộ ${goldAnchors.length}/${total} câu trên trang đã được chứng minh -> điền đủ bài.`;
+    } else if (goldAnchors.length >= 2) {
+      mode = 'isolated_safe';
+      anchors = goldAnchors.slice(0, 2);
+      target = candidates[0];
+      fillMap[anchors[0].index] = anchors[0].value;
+      fillMap[anchors[1].index] = anchors[1].value;
+      fillMap[target.index] = target.value;
+      minExpectedPct = Math.round((2 / total) * 100);
+      truePct = Math.round((3 / total) * 100);
+      summary = `Dò an toàn (2 neo ${minExpectedPct}% + 1 thử Câu #${target.index + 1}): nộp ra ${truePct}% = ĐÚNG (tự chốt), ${minExpectedPct}% = SAI (tự loại trừ).`;
+    } else if (lockoutFailCount < 2) {
+      mode = 'isolated_bootstrap';
+      anchors = goldAnchors.slice(0, 1);
+      target = candidates[0];
+      for (const a of anchors) fillMap[a.index] = a.value;
+      fillMap[target.index] = target.value;
+      minExpectedPct = Math.round((anchors.length / total) * 100);
+      truePct = Math.round(((anchors.length + 1) / total) * 100);
+      summary = `Dò khởi tạo (${anchors.length} neo + 1 thử Câu #${target.index + 1}): nộp ra ${truePct}% = ĐÚNG (tự chốt), ${minExpectedPct}% = SAI (tự loại trừ).`;
+    } else {
+      mode = 'recovery_full';
+      anchors = goldAnchors;
+      target = candidates[0];
+      Object.assign(fillMap, allBestByIdx);
+      minExpectedPct = Math.round((goldAnchors.length / total) * 100);
+      truePct = 100;
+      summary = 'Đang chuỗi >= 2/3 lượt <20% -> điền đủ bài để đạt >=20% đặt lại chuỗi an toàn.';
+    }
+
+    const clearedIndices = [];
+    for (let i = 0; i < list.length; i++) {
+      if (!(i in fillMap)) clearedIndices.push(i);
+    }
+
+    return {
+      mode,
+      anchors,
+      target,
+      fillMap,
+      clearedIndices,
+      filledCount: Object.keys(fillMap).length,
+      total,
+      minExpectedPct,
+      truePct,
+      summary
+    };
+  }
+
   const api = {
     canonicalAnswer,
     formatAnswerPreview,
@@ -3153,6 +3326,7 @@
     findWrongProofForValue,
     reconcileDraftsWithDeduction,
     recommendProbe,
+    planIsolationProbe,
     verifyMath,
     computeCRC,
     buildHuffman,

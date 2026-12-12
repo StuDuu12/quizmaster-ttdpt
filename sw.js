@@ -1,7 +1,7 @@
 /* QuizMaster Service Worker - Network-First core shell + offline fallback */
 'use strict';
 
-const CACHE_VERSION = 'v3.4.18';
+const CACHE_VERSION = 'v3.4.19';
 const CACHE_NAME = `quizmaster-${CACHE_VERSION}`;
 
 const APP_SHELL_URLS = [

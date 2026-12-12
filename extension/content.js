@@ -855,6 +855,7 @@
             <button class="qm-btn qm-btn-secondary" id="qm-btn-claude" title="Hỏi AI câu đang xem; đáp án lưu vào Kho dưới dạng đáp án tạm">Hỏi AI câu này</button>
             <button class="qm-btn qm-btn-secondary" id="qm-btn-ai-all" title="Hỏi AI các câu chưa có đáp án trong Kho; không điền, không nộp bài">Hỏi AI cả bài</button>
             <button class="qm-btn qm-btn-ghost qm-btn-full" id="qm-btn-solveall" title="Điền mọi câu theo đáp án Kho. Không tự nộp bài">Điền cả bài theo Kho</button>
+            <button class="qm-btn qm-btn-ghost qm-btn-full" id="qm-btn-probe-isolate" title="Dò đáp án chuẩn từ hệ thống: giữ 2 câu đã chứng minh Đúng (neo 20% chống khóa) + 1 câu thử nghiệm (nộp ra 30% = ĐÚNG tự chốt, 20% = SAI tự loại trừ)">Dò đáp án hệ thống (2 neo + 1 thử)</button>
             <button class="qm-btn qm-btn-ghost qm-btn-full" id="qm-btn-clear-locked" title="Bỏ chọn trên bài làm các câu Đã chốt, giữ lại các câu Đáp án tạm để nộp kiểm tra đúng/sai">Bỏ chọn các câu đã chốt</button>
           </div>
         </div>
@@ -887,6 +888,7 @@
     document.getElementById("qm-btn-autofill").addEventListener("click", () => autoFillCurrentQuestion(false));
     document.getElementById("qm-btn-fillnext").addEventListener("click", () => autoFillCurrentQuestion(true));
     document.getElementById("qm-btn-solveall").addEventListener("click", solveAllQuestions);
+    document.getElementById("qm-btn-probe-isolate").addEventListener("click", () => runIsolationProbe());
     document.getElementById("qm-btn-clear-locked").addEventListener("click", clearLockedQuestions);
     document.getElementById("qm-btn-practice-offline").addEventListener("click", openOfflinePractice);
     document.getElementById("qm-btn-claude").addEventListener("click", askClaude);
@@ -1348,6 +1350,101 @@
     }
   }
 
+  async function runIsolationProbe(opts = {}) {
+    if (isSolvingAll) return { ok: true, busy: true };
+    const panels = Array.from(document.querySelectorAll("#nd .form-ques"));
+    if (panels.length === 0) {
+      const bodySnippet = String(document.body?.innerText || document.body?.textContent || '').slice(0, 1200);
+      const lockMsg = globalThis.QuizRunner?.detectLmsLockoutMessage
+        ? QuizRunner.detectLmsLockoutMessage(location.href, bodySnippet, 0)
+        : '';
+      if (lockMsg) {
+        await reportRunnerEvent("lms_locked", {
+          bitId: opts?.bitId || runnerManagedBitId,
+          pageKind: "lms_locked",
+          lockMessage: lockMsg
+        });
+        return { ok: false, lmsLocked: true, error: lockMsg };
+      }
+      if (!opts?.fromRunner) showToast("Không thấy danh sách câu hỏi trên trang.");
+      return { ok: false, error: "Không thấy danh sách câu hỏi trên trang." };
+    }
+    if (typeof QuizVerifier?.planIsolationProbe !== "function") {
+      return await solveAllQuestions(opts);
+    }
+    const fromRunner = !!opts?.fromRunner;
+    isSolvingAll = true;
+    try {
+      rememberPracticeSessionInfo();
+      const extracted = QuizCore.extractQuiz(document, location.href);
+      let lockoutFailCount = Number.isFinite(Number(opts?.lockoutFailCount)) ? Number(opts.lockoutFailCount) : 0;
+      if (!Number.isFinite(Number(opts?.lockoutFailCount)) && globalThis.QuizCollector?.lockout?.readLog) {
+        try {
+          const loLog = await QuizCollector.lockout.readLog();
+          const topicKey = QuizCore.topicKeyOf({ sourceUrl: location.href });
+          const loSt = topicKey ? QuizCollector.lockout.computeStatus(loLog, topicKey) : null;
+          lockoutFailCount = Number(loSt?.failCount) || 0;
+        } catch {}
+      }
+      const answersByKey = {};
+      for (const q of extracted) {
+        if (!q) continue;
+        const k = QuizCore.keyOf(q);
+        const bankItem = bankItemFor(q);
+        const ans = khoAnswerFor(q, bankItem);
+        if (ans) answersByKey[k] = ans;
+      }
+      const plan = QuizVerifier.planIsolationProbe(extracted, {
+        answersByKey,
+        deduction: khoDeduction || {},
+        lockoutFailCount,
+        keyOf: q => QuizCore.keyOf(q)
+      });
+
+      const stepDelay = fromRunner ? 45 : 100;
+      const nextDelay = fromRunner ? 60 : 140;
+      let filledCount = 0;
+
+      for (let i = 0; i < panels.length; i++) {
+        const q = extracted[i];
+        const plannedVal = plan.fillMap[i];
+        if (q && plannedVal) {
+          const item = claudeItem(q, plannedVal);
+          if (item && fillPanelWithItem(panels[i], i, item, extracted)) filledCount++;
+        } else if (q) {
+          clearPanelSelection(panels[i], q);
+        }
+        if (fromRunner && (i === 0 || (i + 1) % 3 === 0 || i === panels.length - 1)) {
+          reportRunnerEvent("filling_progress", {
+            bitId: opts.bitId || runnerManagedBitId,
+            fillProgress: { done: i + 1, total: panels.length }
+          }).catch(() => {});
+        }
+        const nextBtn = document.getElementById("practiceNext");
+        if (nextBtn && i < panels.length - 1) {
+          nextBtn.click();
+          await new Promise(r => setTimeout(r, nextDelay));
+        } else if (stepDelay) {
+          await new Promise(r => setTimeout(r, stepDelay));
+        }
+      }
+      updateAssistantState();
+      renderAIList();
+      await savePendingAttemptSnapshotAsync();
+      await reportRunnerEvent("ready_review", {
+        bitId: opts.bitId || runnerManagedBitId,
+        fillProgress: { done: filledCount, total: panels.length },
+        probeSummary: plan.summary
+      });
+      if (!fromRunner) {
+        showToast(plan.summary, 6500);
+      }
+      return { ok: true, filled: filledCount, total: panels.length, probeMode: plan.mode, summary: plan.summary };
+    } finally {
+      isSolvingAll = false;
+    }
+  }
+
   async function clearLockedQuestions() {
     const panels = Array.from(document.querySelectorAll("#nd .form-ques"));
     if (!panels.length) {
@@ -1387,6 +1484,9 @@
     const action = String(msg?.action || "");
     if (msg?.bitId) runnerManagedBitId = String(msg.bitId);
     if (action === "fill_all") {
+      if (msg.probeMode === true) {
+        return await runIsolationProbe({ fromRunner: true, bitId: msg.bitId || runnerManagedBitId, lockoutFailCount: msg.lockoutFailCount });
+      }
       return await solveAllQuestions({ fromRunner: true, bitId: msg.bitId || runnerManagedBitId });
     }
     if (action === "continue_practice") {
@@ -1471,7 +1571,11 @@
     if (!hello?.ok || !hello.managed) return;
     runnerManagedBitId = String(hello.bitId || fallbackBit || "");
     if (hello.command === "fill_all") {
-      setTimeout(() => { solveAllQuestions({ fromRunner: true, bitId: runnerManagedBitId }).catch(() => {}); }, 450);
+      if (hello.probeMode === true) {
+        setTimeout(() => { runIsolationProbe({ fromRunner: true, bitId: runnerManagedBitId, lockoutFailCount: hello.lockoutFailCount }).catch(() => {}); }, 450);
+      } else {
+        setTimeout(() => { solveAllQuestions({ fromRunner: true, bitId: runnerManagedBitId }).catch(() => {}); }, 450);
+      }
     } else if (hello.command === "continue_practice") {
       setTimeout(() => { handleRunnerCommand({ action: "continue_practice", bitId: runnerManagedBitId, targetUrl: hello.targetUrl }).catch(() => {}); }, 450);
     } else if (hello.command === "snapshot") {
