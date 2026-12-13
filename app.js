@@ -144,7 +144,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     let swReloaded = false;
     const reloadOnSwUpdate = ver => {
       if (swReloaded) return;
-      const tag = String(ver || 'v3.4.23');
+      const tag = String(ver || 'v3.4.24');
       try {
         if (sessionStorage.getItem('qm_sw_reloaded') === tag) return;
         sessionStorage.setItem('qm_sw_reloaded', tag);
@@ -153,7 +153,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       location.reload();
     };
     navigator.serviceWorker.addEventListener?.('controllerchange', () => {
-      if (hadController) reloadOnSwUpdate('v3.4.23');
+      if (hadController) reloadOnSwUpdate('v3.4.24');
     });
     navigator.serviceWorker.addEventListener?.('message', ev => {
       if (ev.data?.type === 'QUIZMASTER_SW_UPDATED') reloadOnSwUpdate(ev.data.version);
@@ -6639,7 +6639,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       { category: 'Công cụ', title: 'Xem Thống kê độ phủ, 417-Tile & Kế hoạch thi', subtitle: 'Độ phủ chủ đề, đồng thuận AI, bản đồ 417 câu', run: () => openAnalyticsDashboard() },
       { category: 'Công cụ', title: 'Kiểm tra sức khỏe & Sao lưu 5 mốc (SHA-256)', subtitle: 'Supabase, Telemetry, bộ nhớ ảnh, khôi phục nhanh', run: () => openHealthBackupModal() },
       { category: 'Công cụ', title: 'Mở Hướng dẫn nhanh 4 bước (Onboarding)', run: () => UI?.openOnboardingModal?.() },
-      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.23', run: () => UI?.openChangelogModal?.('3.4.23') },
+      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.24', run: () => UI?.openChangelogModal?.('3.4.24') },
       { category: 'Công cụ', title: 'Thu gọn / mở rộng thanh bộ lọc bên trái', shortcut: '[', run: () => UI?.display?.toggleSidebar?.() },
       { category: 'Công cụ', title: 'Đổi giao diện Sáng / Tối / Giấy ấm', subtitle: `Hiện tại: ${UI?.theme?.label?.() || 'Sáng'}`, run: () => UI?.theme?.cycle?.() },
       { category: 'Công cụ', title: 'Đổi mật độ thẻ: Thoáng / Gọn', subtitle: `Hiện tại: ${UI?.display?.get?.().density === 'compact' ? 'Gọn' : 'Thoáng'}`, run: () => UI?.display?.setDensity?.(UI.display.get().density === 'compact' ? 'comfortable' : 'compact') },
@@ -6898,7 +6898,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById('btn-header-projector')?.addEventListener('click', () => { closeTools(); openProjectorForKho(); });
     document.getElementById('btn-header-shortcuts')?.addEventListener('click', () => { closeTools(); UI.openShortcutsModal(); });
     document.getElementById('btn-header-onboarding')?.addEventListener('click', () => { closeTools(); UI.openOnboardingModal?.(); });
-    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.23'); });
+    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.24'); });
     document.getElementById('kho-focus-triage')?.addEventListener('click', () => openFocusTriage(0));
     document.getElementById('kho-add-question')?.addEventListener('click', () => openManualQuestionModal(null));
     document.getElementById('kho-dedup-btn')?.addEventListener('click', () => openNearDuplicateModal());
@@ -7317,14 +7317,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     window.addEventListener('hashchange', () => { handleHashDeepLink().catch(() => {}); });
     handleHashDeepLink().catch(() => {});
 
-    // 5. One-time What's New (v3.4.23) check
+    // 5. One-time What's New (v3.4.24) check
     try {
       const seen = localStorage.getItem('qm_changelog_seen');
-      if (seen && seen !== '3.4.23' && UI?.openChangelogModal) {
+      if (seen && seen !== '3.4.24' && UI?.openChangelogModal) {
         // Show only for upgrading users who already used an earlier version
-        UI.openChangelogModal('3.4.23');
+        UI.openChangelogModal('3.4.24');
       } else if (!seen) {
-        localStorage.setItem('qm_changelog_seen', '3.4.23');
+        localStorage.setItem('qm_changelog_seen', '3.4.24');
       }
     } catch {}
     initRunnerMonitorUI();
@@ -7388,7 +7388,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             ok: false,
             staleSw: isStale,
             error: isStale
-              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.23). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
+              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.24). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
               : msg
           };
         });
@@ -7705,7 +7705,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       } else if (connected) {
         connPill.className = 'qm-runner-conn-pill is-connected';
         connPill.textContent = extStore
-          ? (runnerSwVerified ? 'Extension v3.4.23 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
+          ? (runnerSwVerified ? 'Extension v3.4.24 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
           : `Vercel ↔ Extension${runnerBridgeVersion ? ' v' + runnerBridgeVersion : ''} · Tự động đầy đủ`;
       } else {
         connPill.className = 'qm-runner-conn-pill is-connected';

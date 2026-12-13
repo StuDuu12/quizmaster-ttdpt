@@ -1476,3 +1476,14 @@ test('a changed answer that scores 10/10 (or k of k filled) is proven, locked an
   const pinned = { [k(3)]: { value: { blanks: ['10'] }, by: 'user', locked: true, userVerified: true, rev: 2 } };
   assert.deepEqual(QuizVerifier.reconcileDraftsWithDeduction(pinned, ded, { questionsByKey: qs }).answers[k(3)].value, { blanks: ['10'] });
 });
+
+test('a stale proven_wrong flag does not stop an answer that the current deduction proves true from being locked', () => {
+  const q = { type: 'fill', questionId: '1', question: 'Q', blankCount: 1, sourceUrl: 'https://learning2ne1.com/view/luyentap.php?id_learning_bit_khoa_hoc=31' };
+  const key = QuizCore.keyOf(q), value = { blanks: ['x'] }, sig = QuizVerifier.canonicalAnswer(q, value);
+  const ded = QuizVerifier.solveAttempts([{ id: 'a', total: 1, correct: 1, scorePct: 100, items: [{ key, value }] }], { questionsByKey: { [key]: q } });
+  const stale = { value, by: 'claude', locked: false, rev: 1, verify: { verdict: 'proven_wrong', reason: 'cũ' } };
+  const r = QuizVerifier.reconcileDraftsWithDeduction({ [key]: stale }, ded, { questionsByKey: { [key]: q } });
+  assert.equal(r.answers[key].locked, true);
+  assert.equal(r.answers[key].verify, undefined);
+  assert.equal(QuizVerifier.canonicalAnswer(q, r.answers[key].value), sig);
+});

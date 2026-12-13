@@ -6420,6 +6420,9 @@
 
   /* --- In-App What's New Changelog Modal --- */
   const CHANGELOG_ENTRIES = {
+    '3.4.24': [
+      { group: 'Nop bai dung 100% thi chot het, khong con cau sot', items: ['Sua loi cau van de la Cau sai/Can kiem tra du da duoc chung minh dung tu luot 100%: dau Chung minh Sai cu tren dap an khong con chan viec chot, dau cu se duoc go khi chot', 'Khuyen nghi: bam Xoa lich su % mot lan de bo cac luot cu bi doc nham diem (80%) truoc khi Chay 3 Topic'] }
+    ],
     '3.4.23': [
       { group: 'Doi dap an roi nop bai: dung toan bo thi tu chung minh va chot', items: ['Dap an ban doi roi nop bai ma moi cau da dien deu dung (10/10, hoac k/k so cau da lam) duoc chung minh dung truc tiep va tu chot, ke ca khi truoc do ban da chot tay gia tri cu cho cau do', 'Dap an da duoc ban chot kem xac nhan Da kiem tra thi khong bao gio bi luot nao ghi de', 'Anh chup luot nop doc thang tu trang LMS nen gia tri ban tu go tren trang cung duoc ghi lai va kiem tra'] }
     ],
@@ -6544,10 +6547,10 @@
 
   let activeChangelog = null;
 
-  function openChangelogModal(version = '3.4.23', opts = {}) {
+  function openChangelogModal(version = '3.4.24', opts = {}) {
     if (!hasDom()) return null;
     if (activeChangelog) activeChangelog.close();
-    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.23'];
+    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.24'];
 
     const backdrop = document.createElement('div');
     backdrop.className = 'qm-modal-backdrop';

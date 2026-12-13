@@ -1051,6 +1051,7 @@
     let newlyLocked = 0;
     let newlyUnlocked = 0;
     let newlyFlaggedWrong = 0;
+    const flaggedThisPass = new Set();
 
     const sigOf = (key, val) => (val ? canonicalAnswer(questionsByKey[key], val) : null);
     // Câu người dùng tự chốt (hoặc đã tự kiểm tra) là quyết định của người dùng: suy luận % không được gỡ chốt hay ghi đè.
@@ -1114,6 +1115,7 @@
         unlocked.at = nowIso;
         const next = nextDraftFn(cur, unlocked);
         nextAnswers[key] = next;
+        flaggedThisPass.add(key);
         changedKeys.push(key);
         auditEvents.push({ key, prev, next, by: 'math', action: 'unlock', at: nowIso, rev: next.rev, note: reason });
         if (cur.locked) newlyUnlocked++;
@@ -1132,9 +1134,8 @@
       if (isManualLock(cur) && !proofBeatsManual(key, cur)) continue;
       const curSig = cur && !cur.deleted ? sigOf(key, cur.value) : null;
 
-      if (cur && !cur.deleted && curSig === proofSig && cur.verify?.verdict === 'proven_wrong') {
-        continue;
-      }
+      // Chỉ chặn khi chính lượt này vừa đánh dấu Sai ở bước 1 (tránh bỏ chốt rồi chốt lại ngay). Dấu proven_wrong CŨ từ lượt trước không chặn: chứng minh hiện tại mới là sự thật, dấu cũ bị gỡ bên dưới.
+      if (flaggedThisPass.has(key)) continue;
       if (cur?.locked && curSig === proofSig && cur.provenBy === 'math' && cur.verify?.verdict !== 'proven_wrong') {
         continue;
       }
