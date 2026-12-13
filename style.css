@@ -7532,7 +7532,7 @@ body.is-zen-exam .quiz-layout {
     bottom: 0;
     z-index: 1400;
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 2px;
     padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
     background: var(--bg-card);
@@ -10304,3 +10304,41 @@ input:checked + .kho-opt-check {
     display: none !important;
   }
 }
+
+/* ---- Tab Lịch sử lượt: dải tab kiểu trình duyệt + danh sách lượt ---- */
+.qm-hist-tabs { position: relative; display: flex; gap: 2px; align-items: flex-end; overflow-x: auto; border-bottom: 1px solid var(--border-strong, #d0d5dd); margin: 12px 0 0; padding: 0 2px; scrollbar-width: thin; }
+.qm-hist-tab { display: inline-flex; align-items: center; gap: 6px; max-width: 230px; min-width: 110px; padding: 8px 10px 8px 14px; border: 1px solid transparent; border-bottom: none; border-radius: 9px 9px 0 0; background: var(--bg-subtle, #eef1f5); color: var(--text-muted, #556); cursor: pointer; font-size: 13px; flex-shrink: 0; position: relative; top: 1px; }
+.qm-hist-tab:hover { background: var(--bg-card-hover, #e4e8ee); color: var(--text-main, #111); }
+.qm-hist-tab.is-active { background: var(--bg-card, #fff); color: var(--text-main, #111); border-color: var(--border-strong, #d0d5dd); font-weight: 600; }
+.qm-hist-tab:focus-visible { outline: 2px solid var(--accent, #2563eb); outline-offset: -2px; }
+.qm-hist-tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.qm-hist-tab-close { border: 0; background: transparent; color: inherit; width: 20px; height: 20px; border-radius: 50%; line-height: 1; font-size: 15px; cursor: pointer; flex-shrink: 0; }
+.qm-hist-tab-close:hover { background: rgba(0,0,0,.1); }
+.qm-hist-body { background: var(--bg-card, #fff); border: 1px solid var(--border-strong, #d0d5dd); border-top: none; border-radius: 0 0 12px 12px; padding: 14px; min-height: 200px; }
+.qm-hist-list { display: flex; flex-direction: column; gap: 8px; }
+.qm-hist-row { display: flex; align-items: center; gap: 14px; padding: 10px 14px; border: 1px solid var(--border, #e3e7ec); border-radius: 10px; cursor: pointer; background: var(--bg-card, #fff); }
+.qm-hist-row:hover, .qm-hist-row:focus-visible { border-color: var(--accent, #2563eb); outline: none; }
+.qm-hist-row.is-open { box-shadow: inset 3px 0 0 var(--accent, #2563eb); }
+.qm-hist-meta { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.qm-hist-meta span { color: var(--text-muted, #556); font-size: 12.5px; }
+.qm-hist-open { color: var(--accent, #2563eb); font-weight: 600; font-size: 13px; }
+.qm-hist-score { display: inline-flex; align-items: center; justify-content: center; min-width: 54px; padding: 4px 8px; border-radius: 8px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.qm-hist-score.is-ok { background: #dcfce7; color: #166534; }
+.qm-hist-score.is-mid { background: #fef3c7; color: #92400e; }
+.qm-hist-score.is-low { background: #fee2e2; color: #991b1b; }
+.qm-hist-detail-head { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.qm-hist-sub { color: var(--text-muted, #556); font-size: 12.5px; margin-top: 2px; }
+.qm-hist-status { margin-left: auto; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.qm-hist-status.is-ok { background: #dcfce7; color: #166534; }
+.qm-hist-status.is-err { background: #fee2e2; color: #991b1b; }
+.qm-hist-status.is-warn { background: #fef3c7; color: #92400e; }
+.qm-hist-status.is-unknown, .qm-hist-status.is-none { background: var(--bg-subtle, #eef1f5); color: var(--text-muted, #556); }
+.qm-hist-answer { margin-top: 8px; font-size: 14px; line-height: 1.5; }
+.qm-hist-answer.is-kho { color: var(--text-muted, #556); font-size: 13px; }
+.qm-hist-label { font-weight: 600; margin-right: 4px; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .qm-hist-score.is-ok, :root:not([data-theme="light"]) .qm-hist-status.is-ok { background: rgba(22,163,74,.2); color: #86efac; }
+  :root:not([data-theme="light"]) .qm-hist-score.is-mid, :root:not([data-theme="light"]) .qm-hist-status.is-warn { background: rgba(217,119,6,.2); color: #fcd34d; }
+  :root:not([data-theme="light"]) .qm-hist-score.is-low, :root:not([data-theme="light"]) .qm-hist-status.is-err { background: rgba(220,38,38,.2); color: #fca5a5; }
+}
+@media (max-width: 640px) { .qm-hist-tab { min-width: 100px; max-width: 200px; } .qm-hist-row { gap: 10px; padding: 10px; } }

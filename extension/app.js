@@ -144,7 +144,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     let swReloaded = false;
     const reloadOnSwUpdate = ver => {
       if (swReloaded) return;
-      const tag = String(ver || 'v3.4.24');
+      const tag = String(ver || 'v3.4.25');
       try {
         if (sessionStorage.getItem('qm_sw_reloaded') === tag) return;
         sessionStorage.setItem('qm_sw_reloaded', tag);
@@ -153,7 +153,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       location.reload();
     };
     navigator.serviceWorker.addEventListener?.('controllerchange', () => {
-      if (hadController) reloadOnSwUpdate('v3.4.24');
+      if (hadController) reloadOnSwUpdate('v3.4.25');
     });
     navigator.serviceWorker.addEventListener?.('message', ev => {
       if (ev.data?.type === 'QUIZMASTER_SW_UPDATED') reloadOnSwUpdate(ev.data.version);
@@ -207,6 +207,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const bankSection = document.getElementById("bank-section");
   const docsSection = document.getElementById("docs-section");
   const runnerSection = document.getElementById("runner-section");
+  const historySection = document.getElementById("history-section");
   // Ô tìm kiếm dính ngay dưới header (header cao hơn khi xuống dòng).
   new ResizeObserver(([e]) => document.documentElement.style.setProperty("--qm-sticky-top", e.target.offsetHeight + "px")).observe(document.querySelector(".app-header"));
 
@@ -1689,6 +1690,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById('btn-mode-runner')?.addEventListener('click', () => setMode('runner'));
     document.getElementById('kho-open-runner')?.addEventListener('click', () => setMode('runner'));
     document.getElementById('btn-mode-docs')?.addEventListener('click', () => setMode('docs'));
+    document.getElementById('btn-mode-history')?.addEventListener('click', () => setMode('history'));
+    bindHistoryView();
     document.getElementById('bank-refresh').addEventListener('click', async () => { await initData(); renderBankExplorer(); });
     document.getElementById("btn-export-bank").addEventListener("click", exportBank);
     const importInput = document.getElementById("bank-file-input");
@@ -1831,13 +1834,175 @@ document.addEventListener("DOMContentLoaded", async () => {
     modePillHandle?.update?.();
   }
 
+  // ---- Tab "Lịch sử lượt": mỗi lượt nộp bài theo topic; mở nhiều lượt thành tab (giống trình duyệt) để xem chi tiết ----
+  const histUi = { topic: 'all', score: 'all', text: '', tabs: [], active: 'list' };
+  const histTopicName = tk => topicNames[tk] || (tk ? `Learning Bit ${String(tk).split(':')[1] || tk}` : 'Chưa rõ topic');
+  const histScore = a => (Number.isFinite(Number(a?.scorePct)) ? Math.round(Number(a.scorePct)) : (a?.total ? Math.round((a.correct || 0) / a.total * 100) : 0));
+  const histWhen = a => { const d = new Date(a?.at || a?.recordedAt || 0); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('vi-VN', { hour12: false }); };
+  function histQuestionMap() {
+    const m = new Map();
+    for (const q of [...(inventory.all || []), ...(inventory.deleted || [])]) {
+      m.set(Q.keyOf(q), q);
+      for (const k of q.mergedKeys || []) if (!m.has(k)) m.set(k, q);
+    }
+    return m;
+  }
+  // Đáp án đã nộp, dạng chữ. Câu nối cột: ưu tiên chữ trong sig (chụp lúc nộp) vì LMS có thể đã xáo thứ tự cột.
+  function histAnswerText(q, item) {
+    const v = item?.value;
+    if (!v) return '';
+    if (v.pairs && !v.pairs.some(p => p.colA) && String(item.sig || '').startsWith('match:')) {
+      return String(item.sig).slice(6).split('|').map(x => x.replace('=>', ' → ')).join('; ');
+    }
+    if (V?.formatAnswerPreview) return V.formatAnswerPreview(q, v).replace(/ -> /g, ' → ');
+    return JSON.stringify(v);
+  }
+  function histItemStatus(q, item) {
+    const sig = item?.sig || (V?.canonicalAnswer && q ? V.canonicalAnswer(q, item.value) : null);
+    if (!item?.value || !sig) return { cls: 'is-none', label: 'Bỏ trống' };
+    const k = item.key;
+    if (khoDeduction?.provenTrue?.[k]?.sig === sig) return { cls: 'is-ok', label: 'Đúng (đã chứng minh)' };
+    if ((khoDeduction?.conflicted?.[k] || []).some(c => c?.sig === sig)) return { cls: 'is-warn', label: 'Mâu thuẫn' };
+    if ((khoDeduction?.provenFalse?.[k] || []).some(w => w?.sig === sig)) return { cls: 'is-err', label: 'Sai (đã loại trừ)' };
+    return { cls: 'is-unknown', label: 'Chưa rõ' };
+  }
+  function histFilteredAttempts() {
+    const qmap = histQuestionMap(), text = histUi.text;
+    return (khoAttempts || []).filter(a => {
+      if (!a || !Array.isArray(a.items)) return false;
+      if (histUi.topic !== 'all' && (a.topicKey || '') !== histUi.topic) return false;
+      const sc = histScore(a);
+      if (histUi.score === '100' && sc < 100) return false;
+      if (histUi.score === 'lt100' && sc >= 100) return false;
+      if (!text) return true;
+      return a.items.some(it => String(qmap.get(it.key)?.question || '').toLowerCase().includes(text));
+    }).sort((x, y) => String(y.at || '').localeCompare(String(x.at || '')));
+  }
+  function bindHistoryView() {
+    const $ = id => document.getElementById(id);
+    $('hist-search')?.addEventListener('input', e => { histUi.text = e.target.value.trim().toLowerCase(); histUi.active = 'list'; renderHistoryView(); });
+    $('hist-clear-search')?.addEventListener('click', () => { const i = $('hist-search'); if (i) i.value = ''; histUi.text = ''; renderHistoryView(); });
+    for (const [id, field] of [['hist-topic-list', 'topic'], ['hist-score-list', 'score']]) {
+      $(id)?.addEventListener('click', e => { const b = e.target.closest('[data-value]'); if (b) { histUi[field] = b.dataset.value; histUi.active = 'list'; renderHistoryView(); } });
+    }
+    $('hist-tabs')?.addEventListener('click', e => {
+      const close = e.target.closest('[data-close]');
+      if (close) { e.stopPropagation(); histCloseTab(close.dataset.close); return; }
+      const t = e.target.closest('[data-tab]');
+      if (t) { histUi.active = t.dataset.tab; renderHistoryView(); histRevealTabs(); }
+    });
+    // Bấm chuột giữa để đóng tab như trình duyệt.
+    $('hist-tabs')?.addEventListener('auxclick', e => { const t = e.target.closest('[data-tab]'); if (e.button === 1 && t && t.dataset.tab !== 'list') { e.preventDefault(); histCloseTab(t.dataset.tab); } });
+    $('hist-body')?.addEventListener('click', e => {
+      const open = e.target.closest('[data-open-attempt]');
+      if (open) histOpenTab(open.dataset.openAttempt, !(e.ctrlKey || e.metaKey));
+    });
+    $('hist-body')?.addEventListener('keydown', e => {
+      const open = e.target.closest('[data-open-attempt]');
+      if (open && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); histOpenTab(open.dataset.openAttempt, true); }
+    });
+  }
+  // focus=false (Ctrl+bấm) mở tab ở nền, giống trình duyệt.
+  function histOpenTab(id, focus = true) {
+    if (!histUi.tabs.includes(id)) histUi.tabs.push(id);
+    if (focus) histUi.active = id;
+    renderHistoryView();
+    if (focus) histRevealTabs();
+  }
+  // Chuyển/mở tab mà dải tab đang khuất phía trên thì cuộn lên đầu tab (chừa chỗ cho thanh đầu trang dính).
+  function histRevealTabs() {
+    const el = document.getElementById('hist-tabs');
+    if (!el) return;
+    const stickyTop = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--qm-sticky-top')) || 64;
+    const top = el.getBoundingClientRect().top;
+    if (top < stickyTop) window.scrollBy({ top: top - stickyTop - 8, behavior: 'auto' });
+  }
+  function histCloseTab(id) {
+    const i = histUi.tabs.indexOf(id);
+    if (i < 0) return;
+    histUi.tabs.splice(i, 1);
+    if (histUi.active === id) histUi.active = histUi.tabs[i] || histUi.tabs[i - 1] || 'list';
+    renderHistoryView();
+  }
+  let histLastDataSig = '';
+  // live=true: gọi từ đồng bộ/suy luận; chỉ vẽ lại khi dữ liệu lượt hoặc kết quả suy luận thực sự đổi (tránh mất cú bấm, nhảy trang).
+  function renderHistoryView(opts = {}) {
+    const $ = id => document.getElementById(id);
+    if (!$('hist-body')) return;
+    const all = (khoAttempts || []).filter(a => a && Array.isArray(a.items));
+    const st = khoDeduction?.stats || {};
+    const dataSig = `${all.length}|${all[0]?.id || ''}|${all[all.length - 1]?.id || ''}|${st.provenTrueCount || 0}|${st.provenFalseCount || 0}|${Object.keys(khoDeduction?.conflicted || {}).length}`;
+    if (opts.live && dataSig === histLastDataSig) return;
+    histLastDataSig = dataSig;
+    const count = $('header-history-count'); if (count) count.textContent = all.length;
+    const byTopic = new Map();
+    for (const a of all) byTopic.set(a.topicKey || '', (byTopic.get(a.topicKey || '') || 0) + 1);
+    const btn = (v, label, n, cur) => `<button type="button" class="kho-item${cur === v ? ' active' : ''}" data-value="${escapeHtml(v)}" aria-pressed="${cur === v}"><span>${label}</span><span class="kho-count">${n}</span></button>`;
+    if (histUi.topic !== 'all' && !byTopic.has(histUi.topic)) histUi.topic = 'all';
+    $('hist-topic-list').innerHTML = btn('all', 'Tất cả topic', all.length, histUi.topic)
+      + [...byTopic.entries()].sort((x, y) => histTopicName(x[0]).localeCompare(histTopicName(y[0]))).map(([tk, n]) => btn(tk, escapeHtml(histTopicName(tk)), n, histUi.topic)).join('');
+    const inTopic = all.filter(a => histUi.topic === 'all' || (a.topicKey || '') === histUi.topic);
+    const n100 = inTopic.filter(a => histScore(a) >= 100).length;
+    $('hist-score-list').innerHTML = btn('all', 'Mọi điểm', inTopic.length, histUi.score) + btn('100', 'Đạt 100%', n100, histUi.score) + btn('lt100', 'Dưới 100%', inTopic.length - n100, histUi.score);
+    const list = histFilteredAttempts();
+    const avg = list.length ? Math.round(list.reduce((s, a) => s + histScore(a), 0) / list.length) : 0;
+    $('hist-summary').innerHTML = `<span class="kho-stat-chip"><b>${list.length}</b> lượt</span><span class="kho-stat-chip is-locked"><b>${list.filter(a => histScore(a) >= 100).length}</b> đạt 100%</span><span class="kho-stat-chip"><b>${avg}%</b> điểm trung bình</span>`;
+
+    // Dải tab: tab cố định "Danh sách lượt" + các lượt đã mở; tab của lượt không còn tồn tại thì tự đóng.
+    const byId = new Map(all.map(a => [String(a.id), a]));
+    histUi.tabs = histUi.tabs.filter(id => byId.has(id));
+    if (histUi.active !== 'list' && !byId.has(histUi.active)) histUi.active = 'list';
+    const tabBtn = (id, label, closable) => `<div class="qm-hist-tab${histUi.active === id ? ' is-active' : ''}" role="tab" aria-selected="${histUi.active === id}" tabindex="0" data-tab="${escapeHtml(id)}" title="${escapeHtml(label)}"><span class="qm-hist-tab-label">${escapeHtml(label)}</span>${closable ? `<button type="button" class="qm-hist-tab-close" data-close="${escapeHtml(id)}" aria-label="Đóng tab ${escapeHtml(label)}">×</button>` : ''}</div>`;
+    $('hist-tabs').innerHTML = tabBtn('list', `Danh sách lượt (${list.length})`, false)
+      + histUi.tabs.map(id => { const a = byId.get(id); return tabBtn(id, `${histScore(a)}% · ${histTopicName(a.topicKey)} · ${histWhen(a)}`, true); }).join('');
+    // Cuộn NGANG dải tab tới tab đang xem (không đụng cuộn dọc của trang).
+    const strip = $('hist-tabs'), act = strip.querySelector('.qm-hist-tab.is-active');
+    if (act) {
+      const left = act.offsetLeft, right = left + act.offsetWidth;
+      if (left < strip.scrollLeft) strip.scrollLeft = left - 8;
+      else if (right > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = right - strip.clientWidth + 8;
+    }
+
+    const body = $('hist-body');
+    if (histUi.active === 'list') {
+      if (!list.length) { body.innerHTML = `<div class="kho-empty-card"><h3>Chưa có lượt nào${all.length ? ' khớp bộ lọc' : ''}</h3><p>${all.length ? 'Thử chọn topic khác hoặc xóa từ khóa.' : 'Các lượt sẽ xuất hiện sau khi bạn nộp bài trên learning2ne1 (có bật QuizMaster) hoặc sau khi đồng bộ nhóm.'}</p></div>`; return; }
+      body.innerHTML = `<div class="qm-hist-list" role="list">${list.map(a => {
+        const sc = histScore(a), filled = a.items.filter(it => it?.value).length;
+        return `<div class="qm-hist-row${histUi.tabs.includes(String(a.id)) ? ' is-open' : ''}" role="listitem" tabindex="0" data-open-attempt="${escapeHtml(String(a.id))}" title="Bấm để mở tab (Ctrl+bấm: mở ở nền)">
+          <span class="qm-hist-score ${sc >= 100 ? 'is-ok' : sc >= 80 ? 'is-mid' : 'is-low'}">${sc}%</span>
+          <span class="qm-hist-meta"><b>${escapeHtml(histTopicName(a.topicKey))}</b><span>${escapeHtml(histWhen(a))} · ${a.correct ?? '?'}/${a.total ?? a.items.length} đúng · đã điền ${filled}/${a.items.length} câu</span></span>
+          <span class="qm-hist-open">Mở ›</span>
+        </div>`;
+      }).join('')}</div>`;
+      return;
+    }
+    const a = byId.get(histUi.active), qmap = histQuestionMap();
+    const rows = a.items.map((it, i) => {
+      const q = qmap.get(it.key), st = histItemStatus(q, it), type = Q.typeOf(q || { type: it.type });
+      const kho = q ? khoAnswer(q) : null;
+      const khoText = kho?.value && V?.formatAnswerPreview ? V.formatAnswerPreview(q, kho.value).replace(/ -> /g, ' → ') : '';
+      const sameAsKho = kho?.value && V?.canonicalAnswer && V.canonicalAnswer(q, kho.value) === (it.sig || V.canonicalAnswer(q, it.value));
+      return `<article class="bank-card kho-card qm-hist-item">
+        <header class="kho-card-head"><span class="kho-num kho-index-stamp">${String(i + 1).padStart(2, '0')}</span><span class="q-type-badge kho-badge">${typeLabels[type] || escapeHtml(it.type || '')}</span><span class="qm-hist-status ${st.cls}">${st.label}</span></header>
+        <h3 class="bank-card-q kho-q-text">${q ? escapeHtml(q.question || '') : `<em>Câu không còn trong Kho (${escapeHtml(it.key)})</em>`}</h3>
+        <div class="qm-hist-answer"><span class="qm-hist-label">Đã nộp:</span> ${it.value ? escapeHtml(histAnswerText(q, it)) : '<em>Bỏ trống</em>'}</div>
+        ${kho?.value ? `<div class="qm-hist-answer is-kho"><span class="qm-hist-label">Kho hiện tại${kho.locked ? ' (đã chốt)' : ''}:</span> ${sameAsKho ? '<em>giống đáp án đã nộp</em>' : escapeHtml(khoText)}</div>` : ''}
+      </article>`;
+    }).join('');
+    body.innerHTML = `<div class="qm-hist-detail-head"><span class="qm-hist-score ${histScore(a) >= 100 ? 'is-ok' : histScore(a) >= 80 ? 'is-mid' : 'is-low'}">${histScore(a)}%</span><div><b>${escapeHtml(histTopicName(a.topicKey))}</b><div class="qm-hist-sub">${escapeHtml(histWhen(a))} · ${a.correct ?? '?'}/${a.total ?? a.items.length} đúng${a.url ? ` · <a href="${escapeHtml(safeUrl(a.url) || '#')}" target="_blank" rel="noopener noreferrer">mở trang LMS ↗</a>` : ''}</div></div></div>
+      <div class="bank-items-grid">${rows}</div>`;
+  }
+
   function setMode(mode) {
     if (mode !== 'docs' && labPacketAnimating) labPausePacketAnimation();
     if (mode !== 'raw' && mode !== 'bank' && quickFinder?.isOpen?.()) quickFinder.close({ clearQuery: false });
     currentMode = mode;
     setActiveModeBtn(`btn-mode-${mode}`);
 
-    if (mode === "docs") {
+    if (mode === "history") {
+      switchView("history");
+      renderHistoryView();
+    } else if (mode === "docs") {
       switchView("docs");
       renderSyllabusView();
     } else if (mode === "runner") {
@@ -1888,14 +2053,15 @@ document.addEventListener("DOMContentLoaded", async () => {
       document.body.classList.remove('is-zen-exam');
       STUDY?.tts?.stop?.();
     }
-    document.body.dataset.view = (viewName === "docs" || viewName === "runner") ? "bank" : viewName;
+    document.body.dataset.view = (viewName === "docs" || viewName === "runner" || viewName === "history") ? "bank" : viewName;
     quizSection.classList.toggle("hidden", viewName !== "quiz");
     resultsSection.classList.toggle("hidden", viewName !== "results");
     bankSection.classList.toggle("hidden", viewName !== "bank");
     docsSection?.classList.toggle("hidden", viewName !== "docs");
     runnerSection?.classList.toggle("hidden", viewName !== "runner");
+    historySection?.classList.toggle("hidden", viewName !== "history");
 
-    if (viewName === "bank" || viewName === "docs" || viewName === "runner") {
+    if (viewName === "bank" || viewName === "docs" || viewName === "runner" || viewName === "history") {
       if (timerInterval) {
         clearInterval(timerInterval);
         timerInterval = null;
@@ -3080,6 +3246,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   function renderDeductionPanel() {
+    // Lượt mới / suy luận mới: cập nhật số lượt trên nút và vẽ lại tab Lịch sử lượt nếu đang mở.
+    const histCount = document.getElementById('header-history-count'); if (histCount) histCount.textContent = (khoAttempts || []).length;
+    if (currentView === 'history') renderHistoryView({ live: true });
     const statusEl = document.getElementById('deduction-status');
     const summaryEl = document.getElementById('deduction-summary');
     const manualBox = document.getElementById('deduction-manual-box');
@@ -6639,7 +6808,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       { category: 'Công cụ', title: 'Xem Thống kê độ phủ, 417-Tile & Kế hoạch thi', subtitle: 'Độ phủ chủ đề, đồng thuận AI, bản đồ 417 câu', run: () => openAnalyticsDashboard() },
       { category: 'Công cụ', title: 'Kiểm tra sức khỏe & Sao lưu 5 mốc (SHA-256)', subtitle: 'Supabase, Telemetry, bộ nhớ ảnh, khôi phục nhanh', run: () => openHealthBackupModal() },
       { category: 'Công cụ', title: 'Mở Hướng dẫn nhanh 4 bước (Onboarding)', run: () => UI?.openOnboardingModal?.() },
-      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.24', run: () => UI?.openChangelogModal?.('3.4.24') },
+      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.25', run: () => UI?.openChangelogModal?.('3.4.25') },
       { category: 'Công cụ', title: 'Thu gọn / mở rộng thanh bộ lọc bên trái', shortcut: '[', run: () => UI?.display?.toggleSidebar?.() },
       { category: 'Công cụ', title: 'Đổi giao diện Sáng / Tối / Giấy ấm', subtitle: `Hiện tại: ${UI?.theme?.label?.() || 'Sáng'}`, run: () => UI?.theme?.cycle?.() },
       { category: 'Công cụ', title: 'Đổi mật độ thẻ: Thoáng / Gọn', subtitle: `Hiện tại: ${UI?.display?.get?.().density === 'compact' ? 'Gọn' : 'Thoáng'}`, run: () => UI?.display?.setDensity?.(UI.display.get().density === 'compact' ? 'comfortable' : 'compact') },
@@ -6898,7 +7067,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById('btn-header-projector')?.addEventListener('click', () => { closeTools(); openProjectorForKho(); });
     document.getElementById('btn-header-shortcuts')?.addEventListener('click', () => { closeTools(); UI.openShortcutsModal(); });
     document.getElementById('btn-header-onboarding')?.addEventListener('click', () => { closeTools(); UI.openOnboardingModal?.(); });
-    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.24'); });
+    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.25'); });
     document.getElementById('kho-focus-triage')?.addEventListener('click', () => openFocusTriage(0));
     document.getElementById('kho-add-question')?.addEventListener('click', () => openManualQuestionModal(null));
     document.getElementById('kho-dedup-btn')?.addEventListener('click', () => openNearDuplicateModal());
@@ -7317,14 +7486,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     window.addEventListener('hashchange', () => { handleHashDeepLink().catch(() => {}); });
     handleHashDeepLink().catch(() => {});
 
-    // 5. One-time What's New (v3.4.24) check
+    // 5. One-time What's New (v3.4.25) check
     try {
       const seen = localStorage.getItem('qm_changelog_seen');
-      if (seen && seen !== '3.4.24' && UI?.openChangelogModal) {
+      if (seen && seen !== '3.4.25' && UI?.openChangelogModal) {
         // Show only for upgrading users who already used an earlier version
-        UI.openChangelogModal('3.4.24');
+        UI.openChangelogModal('3.4.25');
       } else if (!seen) {
-        localStorage.setItem('qm_changelog_seen', '3.4.24');
+        localStorage.setItem('qm_changelog_seen', '3.4.25');
       }
     } catch {}
     initRunnerMonitorUI();
@@ -7388,7 +7557,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             ok: false,
             staleSw: isStale,
             error: isStale
-              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.24). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
+              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.25). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
               : msg
           };
         });
@@ -7705,7 +7874,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       } else if (connected) {
         connPill.className = 'qm-runner-conn-pill is-connected';
         connPill.textContent = extStore
-          ? (runnerSwVerified ? 'Extension v3.4.24 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
+          ? (runnerSwVerified ? 'Extension v3.4.25 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
           : `Vercel ↔ Extension${runnerBridgeVersion ? ' v' + runnerBridgeVersion : ''} · Tự động đầy đủ`;
       } else {
         connPill.className = 'qm-runner-conn-pill is-connected';

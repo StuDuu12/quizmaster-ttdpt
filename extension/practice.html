@@ -32,6 +32,7 @@
         <button class="mode-btn" id="btn-mode-raw" data-mode="raw">Kho câu hỏi<span class="mode-count" id="header-raw-count">0</span></button>
         <button class="mode-btn" id="btn-mode-runner" data-mode="runner" title="Trình chạy luyện tập 3 topic liên tục & giám sát 3 màn hình live">Chạy 3 Topic<span class="mode-count" id="header-runner-badge">0/3</span></button>
         <button class="mode-btn" id="btn-mode-docs" data-mode="docs">Giáo trình<span class="mode-count" id="header-docs-count">0</span></button>
+        <button class="mode-btn" id="btn-mode-history" data-mode="history" title="Lịch sử các lượt nộp bài của từng topic: câu hỏi và đáp án đã nộp">Lịch sử lượt<span class="mode-count" id="header-history-count">0</span></button>
         <button class="mode-btn active" id="btn-mode-practice" data-mode="practice">Luyện tập</button>
         <button class="mode-btn" id="btn-mode-exam" data-mode="exam">Thi thử</button>
       </div>
@@ -115,7 +116,7 @@
               <div class="qm-menu-sep"></div>
               <button type="button" class="qm-menu-item" id="btn-header-shortcuts"><span>Phím tắt bàn phím</span><kbd class="qm-kbd">?</kbd></button>
               <button type="button" class="qm-menu-item" id="btn-header-onboarding"><span>Hướng dẫn nhanh 4 bước</span></button>
-              <button type="button" class="qm-menu-item" id="btn-header-changelog"><span>Có gì mới (v3.4.24)</span></button>
+              <button type="button" class="qm-menu-item" id="btn-header-changelog"><span>Có gì mới (v3.4.25)</span></button>
             </div>
           </div>
         </details>
@@ -631,6 +632,37 @@
       </div>
     </section>
 
+    <!-- View: Lịch sử lượt (mỗi lượt nộp bài theo topic, mở nhiều tab để xem chi tiết) -->
+    <section class="bank-section kho hidden" id="history-section" aria-label="Lịch sử lượt nộp bài">
+      <aside class="kho-side" aria-label="Chọn topic">
+        <div class="bank-search-control kho-search">
+          <label for="hist-search" class="visually-hidden">Tìm câu trong lịch sử</label>
+          <input type="search" id="hist-search" class="search-input" placeholder="Tìm câu hỏi trong các lượt...">
+          <button type="button" id="hist-clear-search" aria-label="Xóa từ khóa">×</button>
+        </div>
+        <div class="kho-group">
+          <p class="kho-group-title">Topic</p>
+          <div id="hist-topic-list" class="kho-list" role="group" aria-label="Lọc theo topic"></div>
+        </div>
+        <div class="kho-group">
+          <p class="kho-group-title">Điểm</p>
+          <div id="hist-score-list" class="kho-list" role="group" aria-label="Lọc theo điểm"></div>
+        </div>
+        <p class="kho-hint">Mỗi lượt lưu đáp án đúng như đã nộp trên LMS. Bấm một lượt để mở thành tab; mở được nhiều tab cùng lúc.</p>
+      </aside>
+
+      <div class="kho-main">
+        <div class="kho-head">
+          <div>
+            <h2>Lịch sử lượt</h2>
+            <p id="hist-summary" class="bank-summary">Đang tải dữ liệu...</p>
+          </div>
+        </div>
+        <div class="qm-hist-tabs" id="hist-tabs" role="tablist" aria-label="Các tab lượt đang mở"></div>
+        <div id="hist-body" class="qm-hist-body" role="tabpanel"></div>
+      </div>
+    </section>
+
     <!-- View 4: Syllabus / Giáo trình học phần -->
     <section class="docs-section kho hidden" id="docs-section">
       <aside class="kho-side docs-side" aria-label="Danh sách giáo trình">
@@ -1030,6 +1062,7 @@
     <button type="button" data-mobile-mode="raw" class="active"><span>Kho</span></button>
     <button type="button" data-mobile-mode="runner"><span>3 Topic</span></button>
     <button type="button" data-mobile-mode="docs"><span>Giáo trình</span></button>
+    <button type="button" data-mobile-mode="history"><span>Lịch sử</span></button>
     <button type="button" data-mobile-mode="practice"><span>Luyện tập</span></button>
     <button type="button" data-mobile-mode="exam"><span>Thi thử</span></button>
   </nav>
