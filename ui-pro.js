@@ -6420,6 +6420,9 @@
 
   /* --- In-App What's New Changelog Modal --- */
   const CHANGELOG_ENTRIES = {
+    '3.4.23': [
+      { group: 'Doi dap an roi nop bai: dung toan bo thi tu chung minh va chot', items: ['Dap an ban doi roi nop bai ma moi cau da dien deu dung (10/10, hoac k/k so cau da lam) duoc chung minh dung truc tiep va tu chot, ke ca khi truoc do ban da chot tay gia tri cu cho cau do', 'Dap an da duoc ban chot kem xac nhan Da kiem tra thi khong bao gio bi luot nao ghi de', 'Anh chup luot nop doc thang tu trang LMS nen gia tri ban tu go tren trang cung duoc ghi lai va kiem tra'] }
+    ],
     '3.4.22': [
       { group: 'Kho: sua dap an khong con nhay tab, chot moi chuyen sang Da chot', items: ['Sua dap an o tab Can kiem tra / Cau sai thi the van o lai tab dang xem (moi dang cau), chi roi di khi ban tu doi bo loc hoac doi tab; bam Chot thi the chuyen sang tab Da chot', 'Nut Chot dap an chi sang len khi re dung vao nut (khong con tu sang khi re chuot vao the)', 'Chot mot dap an dang bi danh dau Sai: hoi xac nhan thay vi tu choi; dap an da tu kiem tra duoc coi la dung tuyet doi, bo suy luan % khong danh dau Sai hay bo chot nua'] },
       { group: 'Suy luan diem % khong con ghi de dap an ban da chot', items: ['Cau ban tu chot la quyet dinh cuoi cung: sau moi luot nop bai (ke ca Chay 3 Topic), suy luan % khong duoc go chot hay doi dap an cua cau do; chi sua cau chua chot hoac cau do chinh no chot', 'Doc diem tu nhan "Diem cua ban: N%" truoc tien va bo qua cac so nguong dat (>=80%, toi thieu 80%...) - sua loi moi luot bi ghi thanh 80% (8/10)', 'Dap an Noi cot luu kem chu cua hai cot va ghep lai theo chu khi hien thi: LMS xao thu tu cot khong con lam sai dap an hay gay bao "Mau thuan trong luot 100%"'] }
@@ -6541,10 +6544,10 @@
 
   let activeChangelog = null;
 
-  function openChangelogModal(version = '3.4.22', opts = {}) {
+  function openChangelogModal(version = '3.4.23', opts = {}) {
     if (!hasDom()) return null;
     if (activeChangelog) activeChangelog.close();
-    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.22'];
+    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.23'];
 
     const backdrop = document.createElement('div');
     backdrop.className = 'qm-modal-backdrop';

@@ -1456,3 +1456,23 @@ test('match answers saved with column text keep the same signature after the LMS
   assert.equal(QuizVerifier.canonicalAnswer(after, saved), QuizVerifier.canonicalAnswer(before, { pairs: [{ a: 'a', b: '1' }] }));
   assert.notEqual(QuizVerifier.canonicalAnswer(after, { pairs: [{ a: 'a', b: '1' }] }), QuizVerifier.canonicalAnswer(before, { pairs: [{ a: 'a', b: '1' }] })); // chỉ lưu số thì bị hiểu sai
 });
+
+test('a changed answer that scores 10/10 (or k of k filled) is proven, locked and beats an older hand-locked value', () => {
+  const mk = i => ({ type: 'fill', questionId: String(i), question: 'Q' + i, blankCount: 1, sourceUrl: 'https://learning2ne1.com/view/luyentap.php?id_learning_bit_khoa_hoc=31' });
+  const qs = {}; for (let i = 1; i <= 10; i++) qs[QuizCore.keyOf(mk(i))] = mk(i);
+  const k = i => QuizCore.keyOf(mk(i));
+  const items = (n, over = {}) => Array.from({ length: n }, (_, i) => ({ key: k(i + 1), value: { blanks: [over[i + 1] ?? 'v' + (i + 1)] } }));
+  // 10/10 with the user's new value "20" for Q3
+  const ded = QuizVerifier.solveAttempts([{ id: 'a', total: 10, correct: 10, scorePct: 100, items: items(10, { 3: '20' }) }], { questionsByKey: qs });
+  assert.equal(ded.provenTrue[k(3)].direct, true);
+  const answers = { [k(3)]: { value: { blanks: ['10'] }, by: 'user', locked: true, rev: 2 } };   // chốt tay giá trị cũ "10"
+  const r = QuizVerifier.reconcileDraftsWithDeduction(answers, ded, { questionsByKey: qs });
+  assert.deepEqual(r.answers[k(3)].value, { blanks: ['20'] });
+  assert.equal(r.answers[k(3)].locked, true);
+  // k of k: 7 filled, 3 blank, 70% => all 7 proven
+  const ded7 = QuizVerifier.solveAttempts([{ id: 'b', total: 10, correct: 7, scorePct: 70, items: items(7) }], { questionsByKey: qs });
+  assert.equal(Object.keys(ded7.provenTrue).length, 7);
+  // a user-verified answer is never beaten, even by a direct proof of something else
+  const pinned = { [k(3)]: { value: { blanks: ['10'] }, by: 'user', locked: true, userVerified: true, rev: 2 } };
+  assert.deepEqual(QuizVerifier.reconcileDraftsWithDeduction(pinned, ded, { questionsByKey: qs }).answers[k(3)].value, { blanks: ['10'] });
+});

@@ -946,6 +946,8 @@
       const meta = varMeta.get(id);
       if (!meta) continue;
       const record = { sig: meta.sig, value: meta.value, reason: reasons.get(id) || '', attemptIds: [...meta.attemptIds] };
+      // direct: có một lượt nộp mà MỌI câu đã điền đều đúng (10/10 hoặc k/k) và lượt đó chứa đáp án này.
+      if (val === true) record.direct = equations.some(eq => eq.vars.length > 0 && eq.correct === eq.vars.length && eq.vars.includes(id));
       if (val === true) {
         provenTrue[meta.key] = record;
       } else {
@@ -1053,6 +1055,11 @@
     const sigOf = (key, val) => (val ? canonicalAnswer(questionsByKey[key], val) : null);
     // Câu người dùng tự chốt (hoặc đã tự kiểm tra) là quyết định của người dùng: suy luận % không được gỡ chốt hay ghi đè.
     const isManualLock = d => !!(d && !d.deleted && (d.userVerified || (d.locked && d.provenBy !== 'math')));
+    // Chỉ một lượt nộp mà mọi câu đã điền đều đúng (vd 10/10) mới đủ mạnh để thắng đáp án người dùng chốt tay (đáp án đã tự kiểm tra thì không bao giờ bị thắng).
+    const proofBeatsManual = (key, cur) => {
+      const p = provenTrue[key];
+      return !!(p?.direct && p.value && !cur.userVerified && (p.sig || sigOf(key, p.value)) !== sigOf(key, cur.value));
+    };
     const hasFalseHit = (key, sig) => (sig ? (provenFalse[key] || []).find(w => w?.sig === sig) || null : null);
     const hasConflictHit = (key, sig) => (sig ? (conflicted[key] || []).find(c => c?.sig === sig) || null : null);
 
@@ -1065,7 +1072,7 @@
 
     for (const key of allKeys) {
       const cur = nextAnswers[key];
-      if (!cur || cur.deleted || isManualLock(cur)) continue;
+      if (!cur || cur.deleted || (isManualLock(cur) && !proofBeatsManual(key, cur))) continue;
       const curSig = sigOf(key, cur.value);
       const falseHit = hasFalseHit(key, curSig);
       const conflictHit = hasConflictHit(key, curSig);
@@ -1122,7 +1129,7 @@
       if (hasFalseHit(key, proofSig) || hasConflictHit(key, proofSig)) continue;
 
       const cur = nextAnswers[key];
-      if (isManualLock(cur)) continue;
+      if (isManualLock(cur) && !proofBeatsManual(key, cur)) continue;
       const curSig = cur && !cur.deleted ? sigOf(key, cur.value) : null;
 
       if (cur && !cur.deleted && curSig === proofSig && cur.verify?.verdict === 'proven_wrong') {
