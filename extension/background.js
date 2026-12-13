@@ -1100,8 +1100,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.21';
-      return { ok: true, runnerApiVersion: '3.4.21', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.22';
+      return { ok: true, runnerApiVersion: '3.4.22', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 
@@ -1147,8 +1147,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.21';
-      return { ok: true, runnerApiVersion: '3.4.21', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.22';
+      return { ok: true, runnerApiVersion: '3.4.22', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 
@@ -1789,6 +1789,11 @@ async function recomputeDeduction(extraAttempt = null) {
       if (sig) serverProven[k] = { sig, value: sv };
     }
     const a = curAnswers[k];
+    // Người dùng đã tự kiểm tra và chốt đè lên kết luận Sai của bộ suy luận: coi như đáp án máy chủ (Tier 0).
+    if (!serverProven[k] && a && !a.deleted && a.locked && a.userVerified && a.value) {
+      const sig = QuizVerifier.canonicalAnswer(q, a.value);
+      if (sig) serverProven[k] = { sig, value: a.value };
+    }
     if (!serverProven[k] && a && !a.deleted && a.locked && a.provenBy === 'math' && a.verify?.verdict !== 'proven_wrong' && a.value) {
       const sig = QuizVerifier.canonicalAnswer(q, a.value);
       if (sig) priorProven[k] = { sig, value: a.value, reason: a.proofReason || 'Đã chứng minh % từ trước' };

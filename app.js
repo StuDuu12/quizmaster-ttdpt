@@ -22,6 +22,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   let labPacketAnimating = false;
   let labPausePacketAnimation = () => {};
   let lastLockedKey = null;
+  // Câu vừa sửa (chưa chốt) ở lại tab đang xem dù không còn khớp bộ lọc; xóa khi người dùng tự đổi bộ lọc.
+  const stickyKeys = new Set();
   function draftSemanticSig(d) {
     if (!d || d.deleted) return 'EMPTY';
     return JSON.stringify({
@@ -142,7 +144,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     let swReloaded = false;
     const reloadOnSwUpdate = ver => {
       if (swReloaded) return;
-      const tag = String(ver || 'v3.4.21');
+      const tag = String(ver || 'v3.4.22');
       try {
         if (sessionStorage.getItem('qm_sw_reloaded') === tag) return;
         sessionStorage.setItem('qm_sw_reloaded', tag);
@@ -151,7 +153,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       location.reload();
     };
     navigator.serviceWorker.addEventListener?.('controllerchange', () => {
-      if (hadController) reloadOnSwUpdate('v3.4.21');
+      if (hadController) reloadOnSwUpdate('v3.4.22');
     });
     navigator.serviceWorker.addEventListener?.('message', ev => {
       if (ev.data?.type === 'QUIZMASTER_SW_UPDATED') reloadOnSwUpdate(ev.data.version);
@@ -1845,6 +1847,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       renderRunnerMonitor();
     } else if (mode === "bank" || mode === "raw") {
       bankPage = 1;
+      stickyKeys.clear();
       document.getElementById('bank-title').textContent = rawView() ? 'Kho câu hỏi' : 'Câu hỏi có đáp án';
       document.getElementById('raw-bank-guide').classList.toggle('hidden', !rawView());
       bankSection.classList.toggle('raw-mode', rawView());
@@ -2076,6 +2079,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
     return null;
   }
+  // Bộ suy luận % có thể sai (vd lượt bị đọc nhầm điểm); người dùng đã tự kiểm tra trên LMS thì cho chốt và coi là đúng tuyệt đối.
+  function confirmOverrideWrong(wrongProof) {
+    return window.confirm(`Bộ suy luận điểm % đang cho rằng đáp án này Sai:\n${wrongProof.reason || ''}\n\nNếu bạn đã tự kiểm tra là ĐÚNG, bấm OK để chốt. Đáp án sẽ được ghi là "đã kiểm tra" và bộ suy luận % sẽ không đánh dấu Sai hay tự bỏ chốt câu này nữa.`);
+  }
   function isProvenWrong(q) {
     const d = khoAnswer(q);
     if (!d || d.deleted || !d.value) return false;
@@ -2117,12 +2124,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     const keyToFam = khoFamilies?.keyToFamily || {};
 
     let base;
+    const sticky = q => stickyKeys.has(Q.keyOf(q));
     if (kho === 'deleted') base = inventory.deleted;
-    else if (kho === 'incomplete') base = activeBank().filter(q => !AI.answerable(q));
-    else if (kho === 'proven_wrong') base = activeBank().filter(isProvenWrong);
-    else if (kho === 'disputed') base = activeBank().filter(isDisputed);
-    else if (kho === 'families') base = activeBank().filter(q => !!keyToFam[Q.keyOf(q)]);
-    else if (kho === 'anomalies') base = activeBank().filter(q => anomalyKeys.has(Q.keyOf(q)));
+    else if (kho === 'incomplete') base = activeBank().filter(q => sticky(q) || !AI.answerable(q));
+    else if (kho === 'proven_wrong') base = activeBank().filter(q => sticky(q) || isProvenWrong(q));
+    else if (kho === 'disputed') base = activeBank().filter(q => sticky(q) || isDisputed(q));
+    else if (kho === 'families') base = activeBank().filter(q => sticky(q) || !!keyToFam[Q.keyOf(q)]);
+    else if (kho === 'anomalies') base = activeBank().filter(q => sticky(q) || anomalyKeys.has(Q.keyOf(q)));
     else base = activeBank();
 
     // Search Query DSL (#v3) + Pre-indexed O(1) plain search
@@ -2134,6 +2142,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     return base.filter(q => {
       const key = Q.keyOf(q);
+      if (stickyKeys.has(key) && kho !== 'deleted') return true;
       if (!(kho === 'all' || kho === 'deleted' || kho === 'incomplete' || kho === 'proven_wrong' || kho === 'disputed' || kho === 'families' || kho === 'anomalies' || !rawView() || khoState(q) === kho)) return false;
       if (topic !== 'all' && topicName(q) !== topic) return false;
       if (type !== 'ALL' && Q.typeOf(q) !== type) return false;
@@ -2512,15 +2521,13 @@ document.addEventListener("DOMContentLoaded", async () => {
         const val = isCompact ? cur?.value : readEditor(ed);
         if (!val) { templateNote('Câu này chưa có đáp án để chốt. Hãy bấm AI hoặc mở dạng thẻ để nhập.'); return; }
         const wrongProof = findWrongProof(q, val, cur);
-        if (wrongProof && wrongProof.kind !== 'stale_proven_wrong') {
-          templateNote(`Không thể chốt: đáp án này đã bị chứng minh Sai (${wrongProof.reason}). Hãy đổi sang đáp án khác rồi mới chốt.`);
-          return;
-        }
+        if (wrongProof && wrongProof.kind !== 'stale_proven_wrong' && !confirmOverrideWrong(wrongProof)) return;
         const prev = aiDrafts[key] ? structuredClone(aiDrafts[key]) : null;
         const base = cur ? stripVirtual(cur) : { by: 'user' };
         if (base.verify && base.verify.verdict !== 'agree') delete base.verify;
         lastLockedKey = key;
-        await storeDraft(key, { ...base, value: val, locked: true, lockedAt: new Date().toISOString() }, true);
+        await storeDraft(key, { ...base, value: val, locked: true, lockedAt: new Date().toISOString(), ...(wrongProof ? { userVerified: true } : {}) }, true);
+        if (wrongProof) runDeductionRecompute({ silent: true }).then(() => renderBankExplorer({ animate: false })).catch(() => {});
         trackDailyActivity('lock', 1).catch(() => {});
         if (UI?.showUndoToast) {
           UI.showUndoToast('Đã chốt đáp án.', async () => {
@@ -2531,6 +2538,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         const q = renderedRaw.get(ed.dataset.key), cur = q && khoAnswer(q);
         if (cur) {
           const unlocked = { ...stripVirtual(cur), locked: false };
+          delete unlocked.userVerified;
           delete unlocked.provenBy;
           delete unlocked.proofReason;
           delete unlocked.lockedAt;
@@ -2722,6 +2730,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         return;
       }
     }
+    if (rerender) { if (draft && !draft.deleted && !draft.locked) stickyKeys.add(key); else stickyKeys.delete(key); }
     if (draft && draft.verify?.verdict === 'proven_wrong' && (draft.locked || draft.provenBy === 'math' || draft.proofReason)) {
       draft = { ...draft, locked: false };
       delete draft.provenBy;
@@ -2775,7 +2784,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
   function readEditor(ed) {
     const type = ed.dataset.type;
-    if (type === 'match') return { pairs: [...ed.querySelectorAll('select[data-a]')].filter(s => s.value).map(s => ({ a: s.dataset.a, b: s.value })) };
+    if (type === 'match') {
+      // Lưu kèm chữ của hai cột: LMS xáo thứ tự cột mỗi lần quét lại, chỉ lưu số (a→3) sẽ bị hiểu sai.
+      const md = renderedRaw.get(ed.dataset.key)?.matchData || {};
+      const textOf = (col, k) => (md[col] || []).find(x => String(x.key) === String(k))?.text;
+      return { pairs: [...ed.querySelectorAll('select[data-a]')].filter(s => s.value).map(s => ({ a: s.dataset.a, b: s.value, colA: textOf('colA', s.dataset.a), colB: textOf('colB', s.value) })) };
+    }
     if (type === 'sequences') return { order: [...ed.querySelectorAll('.ai-seq li')].map(li => li.dataset.step) };
     if (type === 'fill') return { blanks: [...ed.querySelectorAll('input[data-blank]')].map(i => i.value.trim()) };
     return { choices: [...ed.querySelectorAll('input[data-choice]:checked')].map(i => i.value) };
@@ -3030,6 +3044,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       const sv = Q.answerValueOf(q);
       if (sv) { const sig = V.canonicalAnswer(q, sv); if (sig) serverProven[k] = { sig, value: sv }; }
       const a = aiDrafts[k];
+      if (!serverProven[k] && a && !a.deleted && a.locked && a.userVerified && a.value) { const sig = V.canonicalAnswer(q, a.value); if (sig) serverProven[k] = { sig, value: a.value }; }
       if (!serverProven[k] && a && !a.deleted && a.locked && a.provenBy === 'math' && a.verify?.verdict !== 'proven_wrong' && a.value) {
         const sig = V.canonicalAnswer(q, a.value);
         if (sig) priorProven[k] = { sig, value: a.value, reason: a.proofReason || 'Đã chứng minh % từ trước' };
@@ -3516,6 +3531,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     return `<footer class="kho-card-footer-unified"><div class="kho-footer-meta">${metaParts}${aiMetaHtml ? `<span class="kho-meta-dot" aria-hidden="true">·</span>${aiMetaHtml}` : ''}</div><div class="kho-footer-actions">${refBtns.join('')}${sepHtml}${actionBtns.join('')}${moreHtml}</div></footer>${buildCardSubPanel(q, key, d)}`;
   }
 
+  // Cặp nối có kèm chữ (colA/colB) thì tìm lại mã cột hiện tại theo chữ, vì LMS có thể đã xáo thứ tự cột.
+  function remapPairsByText(q, pairs = []) {
+    const A = q?.matchData?.colA || [], B = q?.matchData?.colB || [];
+    const keyByText = (col, text, fallback) => (text ? col.find(x => x.text === text)?.key : null) ?? fallback;
+    return (pairs || []).map(p => ({ ...p, a: keyByText(A, p.colA, p.a), b: keyByText(B, p.colB, p.b) }));
+  }
   function draftEditor(q, highlightTerms = []) {
     if (!AI || !AI.answerable(q)) return Q.answerState(q) !== 'missing' ? missingNotice(q) + answerMarkup(q) : missingNotice(q);
     const key = Q.keyOf(q), d = khoAnswer(q), v = d?.value || {}, type = Q.typeOf(q), lock = d?.locked ? ' disabled' : '';
@@ -3524,8 +3545,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     let body;
     if (type === 'match') {
       // (#13) Hai cột hiển thị như trang thật kèm mã màu cặp + hover đối chiếu
-      const pairMap = new Map();
-      (v.pairs || []).forEach((p, idx) => {
+      const pairMap = new Map(), livePairs = remapPairsByText(q, v.pairs);
+      livePairs.forEach((p, idx) => {
         if (p?.a && p?.b) pairMap.set(String(p.a), { b: String(p.b), idx });
       });
       const colAHtml = (q.matchData.colA || []).map(item => {
@@ -3544,7 +3565,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         const hit = pairMap.get(String(a.key));
         const pCls = hit ? ` qm-match-pair-${hit.idx % 6}` : '';
         const pAttr = hit ? ` data-match-pair="${hit.idx}"` : '';
-        return `<label class="ai-match-row qm-match-item${pCls}" data-pair-a="${escapeHtml(a.key)}"${pAttr} title="${escapeHtml(a.text)}"><b>${escapeHtml(a.key)}</b><span aria-hidden="true">→</span><select${lock} data-a="${escapeHtml(a.key)}" aria-label="Ghép ${escapeHtml(a.key)}. ${escapeHtml(a.text)}"><option value="">-</option>${q.matchData.colB.map(b => `<option value="${escapeHtml(b.key)}" ${v.pairs?.some(p => p.a === a.key && p.b === b.key) ? 'selected' : ''}>${escapeHtml(b.key)}</option>`).join('')}</select></label>`;
+        return `<label class="ai-match-row qm-match-item${pCls}" data-pair-a="${escapeHtml(a.key)}"${pAttr} title="${escapeHtml(a.text)}"><b>${escapeHtml(a.key)}</b><span aria-hidden="true">→</span><select${lock} data-a="${escapeHtml(a.key)}" aria-label="Ghép ${escapeHtml(a.key)}. ${escapeHtml(a.text)}"><option value="">-</option>${q.matchData.colB.map(b => `<option value="${escapeHtml(b.key)}" ${livePairs.some(p => p.a === a.key && p.b === b.key) ? 'selected' : ''}>${escapeHtml(b.key)}</option>`).join('')}</select></label>`;
       }).join('');
       body = `<div class="bank-source-columns raw-source-columns"><div><strong>Cột A</strong>${colAHtml}</div><div><strong>Cột B</strong>${colBHtml}</div></div><div class="ai-match">${matchRows}</div>`;
     } else if (type === 'sequences') {
@@ -3869,7 +3890,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     const oldWrap = oldEl.querySelector?.('.bank-source-columns');
     if (oldWrap) destroyMatchConnectorFor(oldWrap);
 
-    if (!stillVisible) {
+    // Sửa đáp án thì thẻ ở lại trang đang xem (vd tab Cần kiểm tra); chỉ khi chốt hoặc xóa câu mới rời danh sách.
+    if (!stillVisible && (khoState(q) === 'locked' || isDeleted(q))) {
       oldEl.remove();
       renderedRaw.delete(key);
       const summary = updateKhoSummaryCounts();
@@ -4177,7 +4199,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     paintBulk(filtered);
     updateAICostPreview();
   }
-  function filterBankCards() { bankPage = 1; renderBankExplorer({ animate: true }); }
+  function filterBankCards() { stickyKeys.clear(); bankPage = 1; renderBankExplorer({ animate: true }); }
 
   function exportBank(items) {
     const sortOrder = document.getElementById("bank-sort-order")?.value || "newest";
@@ -6559,17 +6581,16 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
         if (cur.locked) return;
         const wrongProof = findWrongProof(q, cur.value, cur);
-        if (wrongProof && wrongProof.kind !== 'stale_proven_wrong') {
-          templateNote(`Không thể chốt: đáp án này đã bị chứng minh Sai (${wrongProof.reason}). Hãy đổi đáp án trước.`);
-          return;
-        }
+        if (wrongProof && wrongProof.kind !== 'stale_proven_wrong' && !confirmOverrideWrong(wrongProof)) return;
         const base = stripVirtual(cur);
         if (base.verify && base.verify.verdict !== 'agree') delete base.verify;
         await storeDraft(key, {
           ...base,
           locked: true,
-          lockedAt: new Date().toISOString()
+          lockedAt: new Date().toISOString(),
+          ...(wrongProof ? { userVerified: true } : {})
         }, false);
+        if (wrongProof) runDeductionRecompute({ silent: true }).catch(() => {});
       },
       onAsk: async q => {
         if (!AI) return;
@@ -6618,7 +6639,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       { category: 'Công cụ', title: 'Xem Thống kê độ phủ, 417-Tile & Kế hoạch thi', subtitle: 'Độ phủ chủ đề, đồng thuận AI, bản đồ 417 câu', run: () => openAnalyticsDashboard() },
       { category: 'Công cụ', title: 'Kiểm tra sức khỏe & Sao lưu 5 mốc (SHA-256)', subtitle: 'Supabase, Telemetry, bộ nhớ ảnh, khôi phục nhanh', run: () => openHealthBackupModal() },
       { category: 'Công cụ', title: 'Mở Hướng dẫn nhanh 4 bước (Onboarding)', run: () => UI?.openOnboardingModal?.() },
-      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.21', run: () => UI?.openChangelogModal?.('3.4.21') },
+      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.22', run: () => UI?.openChangelogModal?.('3.4.22') },
       { category: 'Công cụ', title: 'Thu gọn / mở rộng thanh bộ lọc bên trái', shortcut: '[', run: () => UI?.display?.toggleSidebar?.() },
       { category: 'Công cụ', title: 'Đổi giao diện Sáng / Tối / Giấy ấm', subtitle: `Hiện tại: ${UI?.theme?.label?.() || 'Sáng'}`, run: () => UI?.theme?.cycle?.() },
       { category: 'Công cụ', title: 'Đổi mật độ thẻ: Thoáng / Gọn', subtitle: `Hiện tại: ${UI?.display?.get?.().density === 'compact' ? 'Gọn' : 'Thoáng'}`, run: () => UI?.display?.setDensity?.(UI.display.get().density === 'compact' ? 'comfortable' : 'compact') },
@@ -6877,7 +6898,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById('btn-header-projector')?.addEventListener('click', () => { closeTools(); openProjectorForKho(); });
     document.getElementById('btn-header-shortcuts')?.addEventListener('click', () => { closeTools(); UI.openShortcutsModal(); });
     document.getElementById('btn-header-onboarding')?.addEventListener('click', () => { closeTools(); UI.openOnboardingModal?.(); });
-    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.21'); });
+    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.22'); });
     document.getElementById('kho-focus-triage')?.addEventListener('click', () => openFocusTriage(0));
     document.getElementById('kho-add-question')?.addEventListener('click', () => openManualQuestionModal(null));
     document.getElementById('kho-dedup-btn')?.addEventListener('click', () => openNearDuplicateModal());
@@ -7296,14 +7317,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     window.addEventListener('hashchange', () => { handleHashDeepLink().catch(() => {}); });
     handleHashDeepLink().catch(() => {});
 
-    // 5. One-time What's New (v3.4.21) check
+    // 5. One-time What's New (v3.4.22) check
     try {
       const seen = localStorage.getItem('qm_changelog_seen');
-      if (seen && seen !== '3.4.21' && UI?.openChangelogModal) {
+      if (seen && seen !== '3.4.22' && UI?.openChangelogModal) {
         // Show only for upgrading users who already used an earlier version
-        UI.openChangelogModal('3.4.21');
+        UI.openChangelogModal('3.4.22');
       } else if (!seen) {
-        localStorage.setItem('qm_changelog_seen', '3.4.21');
+        localStorage.setItem('qm_changelog_seen', '3.4.22');
       }
     } catch {}
     initRunnerMonitorUI();
@@ -7367,7 +7388,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             ok: false,
             staleSw: isStale,
             error: isStale
-              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.21). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
+              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.22). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
               : msg
           };
         });
@@ -7684,7 +7705,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       } else if (connected) {
         connPill.className = 'qm-runner-conn-pill is-connected';
         connPill.textContent = extStore
-          ? (runnerSwVerified ? 'Extension v3.4.21 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
+          ? (runnerSwVerified ? 'Extension v3.4.22 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
           : `Vercel ↔ Extension${runnerBridgeVersion ? ' v' + runnerBridgeVersion : ''} · Tự động đầy đủ`;
       } else {
         connPill.className = 'qm-runner-conn-pill is-connected';

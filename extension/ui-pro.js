@@ -6420,6 +6420,10 @@
 
   /* --- In-App What's New Changelog Modal --- */
   const CHANGELOG_ENTRIES = {
+    '3.4.22': [
+      { group: 'Kho: sua dap an khong con nhay tab, chot moi chuyen sang Da chot', items: ['Sua dap an o tab Can kiem tra / Cau sai thi the van o lai tab dang xem (moi dang cau), chi roi di khi ban tu doi bo loc hoac doi tab; bam Chot thi the chuyen sang tab Da chot', 'Nut Chot dap an chi sang len khi re dung vao nut (khong con tu sang khi re chuot vao the)', 'Chot mot dap an dang bi danh dau Sai: hoi xac nhan thay vi tu choi; dap an da tu kiem tra duoc coi la dung tuyet doi, bo suy luan % khong danh dau Sai hay bo chot nua'] },
+      { group: 'Suy luan diem % khong con ghi de dap an ban da chot', items: ['Cau ban tu chot la quyet dinh cuoi cung: sau moi luot nop bai (ke ca Chay 3 Topic), suy luan % khong duoc go chot hay doi dap an cua cau do; chi sua cau chua chot hoac cau do chinh no chot', 'Doc diem tu nhan "Diem cua ban: N%" truoc tien va bo qua cac so nguong dat (>=80%, toi thieu 80%...) - sua loi moi luot bi ghi thanh 80% (8/10)', 'Dap an Noi cot luu kem chu cua hai cot va ghep lai theo chu khi hien thi: LMS xao thu tu cot khong con lam sai dap an hay gay bao "Mau thuan trong luot 100%"'] }
+    ],
     '3.4.21': [
       { group: 'Do rieng tung cau cho tung topic mot + Hang doi & Ghim cau uu tien', items: ['Them nut "Do rieng tung cau" ngay tren tung cot topic (#31, #34, #45) trong Chay 3 Topic: tu dong tam dung 2 topic con lai, bat che do 2 neo 20%+ va tap trung do chot tung cau cho dung topic dang chon', 'Bo sung Hang doi do tung cau ngay tren moi cot topic (hien ro so cau chua chot, tien do loai tru tung cau) kem nut "Ghim do" de uu tien do cach ly dung cau dang ghim ngay khi xuat hien tren de, va tu bo ghim khi da chot xong', 'Tai su dung cac cau da chung minh % dong bo tu Kho nhom (priorProven Tier 2) lam cau neo 20% ngay ca tren trinh duyet moi hoac qua 200 luot (tu go neu phat hien mau thuan)'] }
     ],
@@ -6537,10 +6541,10 @@
 
   let activeChangelog = null;
 
-  function openChangelogModal(version = '3.4.21', opts = {}) {
+  function openChangelogModal(version = '3.4.22', opts = {}) {
     if (!hasDom()) return null;
     if (activeChangelog) activeChangelog.close();
-    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.21'];
+    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.22'];
 
     const backdrop = document.createElement('div');
     backdrop.className = 'qm-modal-backdrop';

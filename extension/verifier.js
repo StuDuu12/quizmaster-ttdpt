@@ -1051,6 +1051,8 @@
     let newlyFlaggedWrong = 0;
 
     const sigOf = (key, val) => (val ? canonicalAnswer(questionsByKey[key], val) : null);
+    // Câu người dùng tự chốt (hoặc đã tự kiểm tra) là quyết định của người dùng: suy luận % không được gỡ chốt hay ghi đè.
+    const isManualLock = d => !!(d && !d.deleted && (d.userVerified || (d.locked && d.provenBy !== 'math')));
     const hasFalseHit = (key, sig) => (sig ? (provenFalse[key] || []).find(w => w?.sig === sig) || null : null);
     const hasConflictHit = (key, sig) => (sig ? (conflicted[key] || []).find(c => c?.sig === sig) || null : null);
 
@@ -1063,7 +1065,7 @@
 
     for (const key of allKeys) {
       const cur = nextAnswers[key];
-      if (!cur || cur.deleted) continue;
+      if (!cur || cur.deleted || isManualLock(cur)) continue;
       const curSig = sigOf(key, cur.value);
       const falseHit = hasFalseHit(key, curSig);
       const conflictHit = hasConflictHit(key, curSig);
@@ -1120,6 +1122,7 @@
       if (hasFalseHit(key, proofSig) || hasConflictHit(key, proofSig)) continue;
 
       const cur = nextAnswers[key];
+      if (isManualLock(cur)) continue;
       const curSig = cur && !cur.deleted ? sigOf(key, cur.value) : null;
 
       if (cur && !cur.deleted && curSig === proofSig && cur.verify?.verdict === 'proven_wrong') {

@@ -1422,3 +1422,37 @@ test('planIsolationProbe selects optimal group_batch for high-confidence drafts 
   });
   assert.equal(priorRes.provenTrue[k4]?.sig, sigB4, 'priorProven anchors must immediately prove target at 30%');
 });
+
+test('a user-verified answer passed as serverProven is never reported as proven false, even if an attempt says 0%', () => {
+  const q = { type: 'fill', questionId: '8975', question: 'Ổ đĩa ____ (HDD)', blankCount: 1, sourceUrl: 'https://learning2ne1.com/view/luyentap.php?id_learning_bit_khoa_hoc=31' };
+  const key = QuizCore.keyOf(q), value = { blanks: ['cứng'] };
+  const att = { id: 'a1', total: 1, correct: 0, scorePct: 0, items: [{ key, value }] };
+  const plain = QuizVerifier.solveAttempts([att], { questionsByKey: { [key]: q } });
+  assert.equal((plain.provenFalse?.[key] || []).length > 0, true);                 // không ghim: bị coi là Sai
+  const sig = QuizVerifier.canonicalAnswer(q, value);
+  const pinned = QuizVerifier.solveAttempts([att], { questionsByKey: { [key]: q }, serverProven: { [key]: { sig, value } } });
+  assert.equal((plain.provenFalse?.[key] || []).some(w => w.sig === sig), true);
+  assert.equal((pinned.provenFalse?.[key] || []).some(w => w.sig === sig), false);
+});
+
+test('reconcile never unlocks or overwrites an answer the user locked by hand; math locks still follow the deduction', () => {
+  const q = { type: 'multiplechoice', questionId: '1', question: 'Q', options: ['a', 'b'], selectionMode: 'single' };
+  const key = QuizCore.keyOf(q), qs = { [key]: q };
+  const sig = v => QuizVerifier.canonicalAnswer(q, { choices: [v] });
+  const deduction = { provenTrue: { [key]: { value: { choices: ['b'] }, sig: sig('b'), reason: 'x' } }, provenFalse: { [key]: [{ sig: sig('a'), reason: 'y' }] } };
+  const manual = { value: { choices: ['a'] }, by: 'user', locked: true, rev: 3 };
+  const r1 = QuizVerifier.reconcileDraftsWithDeduction({ [key]: manual }, deduction, { questionsByKey: qs });
+  assert.deepEqual(r1.answers[key], manual);                     // giữ nguyên đáp án người dùng chốt
+  assert.equal(r1.changedKeys.length, 0);
+  const mathLock = { value: { choices: ['a'] }, by: 'claude', locked: true, provenBy: 'math', rev: 3 };
+  const r2 = QuizVerifier.reconcileDraftsWithDeduction({ [key]: mathLock }, deduction, { questionsByKey: qs });
+  assert.deepEqual(r2.answers[key].value, { choices: ['b'] });   // câu do suy luận chốt thì vẫn được sửa theo suy luận
+});
+
+test('match answers saved with column text keep the same signature after the LMS reshuffles the columns', () => {
+  const before = { type: 'match', question: 'M', matchData: { colA: [{ key: 'a', text: 'Action' }], colB: [{ key: '1', text: 'Click' }, { key: '2', text: 'Server' }] } };
+  const after = { type: 'match', question: 'M', matchData: { colA: [{ key: 'a', text: 'Action' }], colB: [{ key: '1', text: 'Server' }, { key: '2', text: 'Click' }] } };
+  const saved = { pairs: [{ a: 'a', b: '1', colA: 'Action', colB: 'Click' }] };
+  assert.equal(QuizVerifier.canonicalAnswer(after, saved), QuizVerifier.canonicalAnswer(before, { pairs: [{ a: 'a', b: '1' }] }));
+  assert.notEqual(QuizVerifier.canonicalAnswer(after, { pairs: [{ a: 'a', b: '1' }] }), QuizVerifier.canonicalAnswer(before, { pairs: [{ a: 'a', b: '1' }] })); // chỉ lưu số thì bị hiểu sai
+});

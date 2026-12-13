@@ -5315,8 +5315,6 @@ input:checked + .kho-opt-check::after {
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
-.kho-card:hover .btn-lock-subtle,
-.kho-card:focus-within .btn-lock-subtle,
 .kho-card.qm-kbd-active .btn-lock-subtle,
 .btn-lock-subtle:hover:not(:disabled) {
   background: var(--ink-cta);
@@ -9099,8 +9097,6 @@ input:checked + .kho-opt-check {
   color: #FFFFFF !important;
 }
 
-.kho-card:hover .btn-lock-subtle,
-.kho-card:focus-within .btn-lock-subtle,
 .kho-card.qm-kbd-active .btn-lock-subtle,
 .btn-lock-subtle:hover:not(:disabled) {
   background: var(--success);
