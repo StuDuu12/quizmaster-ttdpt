@@ -1,10 +1,14 @@
-# QuizMaster (`v3.4.21`)
+# QuizMaster (`v3.4.26`)
 
 Chrome Extension (Manifest V3) + Web/PWA quản lý Kho câu hỏi, ôn tập, phòng Lab mô phỏng và trình chạy luyện tập 3 chủ đề cho học phần **Truyền thông đa phương tiện** (HNUE).
 
 ## Tính năng chính
 - **Kho câu hỏi & Ôn tập (Web/PWA + Extension Side Panel):** Hỗ trợ đủ 4 dạng câu hỏi (Trắc nghiệm 1/nhiều đáp án, Nối cột A-B, Sắp xếp, Điền từ), tìm kiếm tức thì `Ctrl + F`, chế độ Rà soát tập trung, Flashcard, Luyện tập và Thi thử.
 - **Suy luận Đúng/Sai toán học từ điểm `%` (`extension/verifier.js`):** Lan truyền ràng buộc theo sóng đồng thời, bộ giải SAT/ILP, tự động chốt câu chứng minh 100% đúng và **bỏ chốt ngay lập tức** mọi đáp án bị chứng minh sai hoặc mâu thuẫn giữa các lượt nộp bài.
+  - **Quy tắc chốt (v3.4.26):** chỉ tự chốt khi một lượt nộp có số câu đúng bằng số câu đã điền (10/10, 5/5...) hoặc có đáp án chuẩn từ máy chủ. Suy luận gián tiếp từ điểm 80%/90% không còn tự chốt, và các chốt cũ do suy luận gián tiếp được tự gỡ.
+  - **Câu ghép nối:** điểm lượt nộp không tự chốt hay ghi đè đáp án (từng có lượt 10/10 với cặp ghép sai nghĩa); chỉ đáp án máy chủ hoặc bạn tự chốt mới có hiệu lực.
+  - Đáp án bạn tự chốt kèm "Đã kiểm tra" không bao giờ bị lượt nào ghi đè.
+- **Lịch sử lượt (v3.4.25):** tab trong Kho xem từng lượt nộp của mỗi topic (câu hỏi, đáp án đã nộp, trạng thái Đúng/Sai/Mâu thuẫn/Chưa rõ, đáp án Kho hiện tại), lọc theo topic/điểm, mở nhiều tab chi tiết như trình duyệt.
 - **Trình chạy luyện tập 3 Topic & Giám sát 3 màn hình (`extension/runner-core.js`):** Chạy và theo dõi song song 3 chủ đề trên Chrome Extension lẫn Web Vercel, hỗ trợ xếp 3 cửa sổ song song, tùy chọn bật/tắt tự động nộp bài và phát hiện khóa thật từ hệ thống LMS.
 - **Đồng bộ nhóm qua Supabase (`extension/sync.js`):** Đồng bộ câu hỏi, đáp án, ghi chú, lượt điểm `%` qua Realtime WebSocket & mã mời TOTP QR 40 giây.
 - **Phòng Lab Đa phương tiện (`extension/lab-visuals.js`):** Mô phỏng tương tác Mã đường (NRZ, Manchester, AMI, HDB3...), Cây Huffman, CRC, PCM/Nyquist, Hamming và LZW.
