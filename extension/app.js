@@ -5271,7 +5271,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     let lastPublishedCode = '', lastPublishedStep = -1, lastQrCode = '';
     async function refreshTotpWidget() {
       const c = read();
-      const ownerActive = !joinedViaInvite && S.GROUP_RE.test(c.group || '');
+      // Chủ Kho và thành viên Editor của Kho mặc định (bản deploy tự vào nhóm mặc định) đều được tạo mã 6 số/QR 40s để mời máy khác.
+      const ownerActive = (!joinedViaInvite || memberRole === 'editor') && S.GROUP_RE.test(c.group || '');
       const memberInviteActive = !!(joinedViaInvite && S.GROUP_RE.test(c.group || ''));
       const totpBox = $('totp-box'), memberBox = $('member-connected-box'), groupRow = $('sync-group-row');
       const genBtn = $('sync-gen'), primaryActions = $('sync-primary-actions'), freezeRow = $('sync-freeze-row');
