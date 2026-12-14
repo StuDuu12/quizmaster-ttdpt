@@ -947,6 +947,7 @@
       if (!meta) continue;
       const record = { sig: meta.sig, value: meta.value, reason: reasons.get(id) || '', attemptIds: [...meta.attemptIds] };
       // direct: có một lượt nộp mà MỌI câu đã điền đều đúng (10/10 hoặc k/k) và lượt đó chứa đáp án này.
+      if (val === true) record.tier = proofTier.get(id);
       if (val === true) record.direct = equations.some(eq => eq.vars.length > 0 && eq.correct === eq.vars.length && eq.vars.includes(id));
       if (val === true) {
         provenTrue[meta.key] = record;
@@ -1055,11 +1056,14 @@
 
     const sigOf = (key, val) => (val ? canonicalAnswer(questionsByKey[key], val) : null);
     // Câu người dùng tự chốt (hoặc đã tự kiểm tra) là quyết định của người dùng: suy luận % không được gỡ chốt hay ghi đè.
+    // Câu ghép nối: điểm lượt nộp từng "chứng minh 10/10" những cặp sai rõ về nghĩa, nên chỉ đáp án máy chủ (tier 0) mới được chốt/ghi đè.
+    const isMatch = key => questionsByKey[key]?.type === 'match';
+    const isStrongProof = (p, key) => !!(p && (p.tier === 0 || (p.direct && !isMatch(key))));
     const isManualLock = d => !!(d && !d.deleted && (d.userVerified || (d.locked && d.provenBy !== 'math')));
     // Chỉ một lượt nộp mà mọi câu đã điền đều đúng (vd 10/10) mới đủ mạnh để thắng đáp án người dùng chốt tay (đáp án đã tự kiểm tra thì không bao giờ bị thắng).
     const proofBeatsManual = (key, cur) => {
       const p = provenTrue[key];
-      return !!(p?.direct && p.value && !cur.userVerified && (p.sig || sigOf(key, p.value)) !== sigOf(key, cur.value));
+      return !!(p?.direct && !isMatch(key) && p.value && !cur.userVerified && (p.sig || sigOf(key, p.value)) !== sigOf(key, cur.value));
     };
     const hasFalseHit = (key, sig) => (sig ? (provenFalse[key] || []).find(w => w?.sig === sig) || null : null);
     const hasConflictHit = (key, sig) => (sig ? (conflicted[key] || []).find(c => c?.sig === sig) || null : null);
@@ -1075,8 +1079,8 @@
       const cur = nextAnswers[key];
       if (!cur || cur.deleted || (isManualLock(cur) && !proofBeatsManual(key, cur))) continue;
       const curSig = sigOf(key, cur.value);
-      const falseHit = hasFalseHit(key, curSig);
-      const conflictHit = hasConflictHit(key, curSig);
+      const falseHit = isMatch(key) ? null : hasFalseHit(key, curSig);
+      const conflictHit = isMatch(key) ? null : hasConflictHit(key, curSig);
       const staleLockedWrong = !!(cur.verify?.verdict === 'proven_wrong' && (cur.locked || cur.provenBy === 'math' || cur.proofReason));
 
       const altProof = provenTrue[key];
@@ -1132,6 +1136,8 @@
 
       const cur = nextAnswers[key];
       if (isManualLock(cur) && !proofBeatsManual(key, cur)) continue;
+      // Chỉ tự chốt khi có lượt mà MỌI câu đã điền đều đúng (10/10, 5/5...) hoặc đáp án chuẩn từ máy chủ; suy luận gián tiếp không được chốt.
+      if (!isStrongProof(proof, key)) continue;
       const curSig = cur && !cur.deleted ? sigOf(key, cur.value) : null;
 
       // Chỉ chặn khi chính lượt này vừa đánh dấu Sai ở bước 1 (tránh bỏ chốt rồi chốt lại ngay). Dấu proven_wrong CŨ từ lượt trước không chặn: chứng minh hiện tại mới là sự thật, dấu cũ bị gỡ bên dưới.
@@ -1151,6 +1157,7 @@
         by: cur?.by || 'user',
         locked: true,
         provenBy: 'math',
+        proofDirect: true,
         proofReason: proof.reason,
         lockedAt: nowIso,
         at: nowIso
@@ -1159,6 +1166,26 @@
       changedKeys.push(key);
       auditEvents.push({ key, prev, next, by: 'math', action: 'lock', at: nowIso, rev: next.rev, note: proof.reason || '' });
       newlyLocked++;
+    }
+
+    // 3) Gỡ chốt các câu trước đây bị chốt bằng suy luận gián tiếp (không phải lượt đúng toàn bộ / máy chủ).
+    for (const [key, cur] of Object.entries(nextAnswers)) {
+      if (!cur || cur.deleted || !cur.locked || cur.provenBy !== 'math' || cur.userVerified || flaggedThisPass.has(key)) continue;
+      const p = provenTrue[key], curSig = sigOf(key, cur.value);
+      const strongNow = isStrongProof(p, key) && (p.sig || sigOf(key, p.value)) === curSig;
+      if (cur.proofDirect && !isMatch(key) && !(p && (p.sig || sigOf(key, p.value)) !== curSig && isStrongProof(p, key))) {
+        continue;   // đã chốt từ lượt đúng toàn bộ trước đây (lượt cũ có thể đã trôi khỏi 200 lượt): giữ
+      }
+      if (strongNow) {
+        if (!cur.proofDirect) { nextAnswers[key] = { ...cur, proofDirect: true }; }
+        continue;
+      }
+      const prev = JSON.parse(JSON.stringify(cur));
+      const next = nextDraftFn(cur, { ...stripMathLockFields(cur), at: nowIso });
+      nextAnswers[key] = next;
+      changedKeys.push(key);
+      auditEvents.push({ key, prev, next, by: 'math', action: 'unlock', at: nowIso, rev: next.rev, note: 'Gỡ chốt: chỉ được chốt bằng suy luận gián tiếp, chưa có lượt nộp đúng toàn bộ' });
+      newlyUnlocked++;
     }
 
     return {

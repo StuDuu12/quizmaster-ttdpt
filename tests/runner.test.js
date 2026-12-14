@@ -429,7 +429,7 @@ describe('v3.4.0 MV3 Service Worker 3-Topic Runner E2E orchestration', () => {
     const after = await h.send({ type: 'quizmaster_runner_get_state' });
     assert.equal(after.state.active, false);
     assert.equal(after.state.topics['31'].tabId, null);
-    assert.equal(after.runnerApiVersion, '3.4.25');
+    assert.equal(after.runnerApiVersion, '3.4.26');
     const probeUpd = await h.send({ type: 'quizmaster_runner_update_settings', settings: { probeMode: true } });
     assert.equal(probeUpd.ok, true);
     assert.equal(probeUpd.state.probeMode, true, 'probeMode setting must persist cleanly');
@@ -561,7 +561,9 @@ describe('v3.4.0 MV3 Service Worker 3-Topic Runner E2E orchestration', () => {
       }
     });
     assert.equal(res.ok, true);
-    assert.equal(res.newlyUnlocked, 1);
+    // 992 bị chứng minh sai; 991 chỉ được chốt bằng suy luận (không có lượt đúng toàn bộ) nên cũng bị gỡ chốt.
+    assert.equal(res.newlyUnlocked, 2);
+    assert.equal(h.storage.quizmaster_ai_answers['id:991'].locked, false);
     const updated = h.storage.quizmaster_ai_answers['id:992'];
     assert.equal(updated.locked, false, 'Proven-wrong answer must be unlocked immediately');
     assert.equal(updated.provenBy, undefined, 'provenBy must be stripped');

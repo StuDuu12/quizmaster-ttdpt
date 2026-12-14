@@ -931,7 +931,7 @@ test('reconcileDraftsWithDeduction immediately unlocks proven_wrong, conflicted,
     provenTrue: {
       // Even if a stale provenTrue tries to re-lock 130, anti-relock guard must keep it unlocked!
       'id:1680': { sig: 'fill:130', value: { blanks: ['130'] }, reason: 'Stale 80%' },
-      'id:2002': { sig: 'mc:y', value: { choices: ['Y'] }, reason: 'Chứng minh từ lượt đạt 100% (10/10)' }
+      'id:2002': { sig: 'mc:y', value: { choices: ['Y'] }, reason: 'Chứng minh từ lượt đạt 100% (10/10)', direct: true }
     },
     provenFalse: {
       'id:2001': [{ sig: 'mc:a', value: { choices: ['A'] }, reason: 'Loại trừ chính xác từ lượt 80%' }],
@@ -1439,9 +1439,10 @@ test('reconcile never unlocks or overwrites an answer the user locked by hand; m
   const q = { type: 'multiplechoice', questionId: '1', question: 'Q', options: ['a', 'b'], selectionMode: 'single' };
   const key = QuizCore.keyOf(q), qs = { [key]: q };
   const sig = v => QuizVerifier.canonicalAnswer(q, { choices: [v] });
-  const deduction = { provenTrue: { [key]: { value: { choices: ['b'] }, sig: sig('b'), reason: 'x' } }, provenFalse: { [key]: [{ sig: sig('a'), reason: 'y' }] } };
+  const inferred = { provenTrue: { [key]: { value: { choices: ['b'] }, sig: sig('b'), reason: 'x' } }, provenFalse: { [key]: [{ sig: sig('a'), reason: 'y' }] } };
+  const deduction = { provenTrue: { [key]: { value: { choices: ['b'] }, sig: sig('b'), reason: 'x', direct: true } }, provenFalse: {} };
   const manual = { value: { choices: ['a'] }, by: 'user', locked: true, rev: 3 };
-  const r1 = QuizVerifier.reconcileDraftsWithDeduction({ [key]: manual }, deduction, { questionsByKey: qs });
+  const r1 = QuizVerifier.reconcileDraftsWithDeduction({ [key]: manual }, inferred, { questionsByKey: qs });
   assert.deepEqual(r1.answers[key], manual);                     // giữ nguyên đáp án người dùng chốt
   assert.equal(r1.changedKeys.length, 0);
   const mathLock = { value: { choices: ['a'] }, by: 'claude', locked: true, provenBy: 'math', rev: 3 };
@@ -1486,4 +1487,38 @@ test('a stale proven_wrong flag does not stop an answer that the current deducti
   assert.equal(r.answers[key].locked, true);
   assert.equal(r.answers[key].verify, undefined);
   assert.equal(QuizVerifier.canonicalAnswer(q, r.answers[key].value), sig);
+});
+
+test('only an all-filled-correct attempt locks; indirect inference never locks and old inferred locks are released', () => {
+  const mk = i => ({ type: 'fill', questionId: String(i), question: 'Q' + i, blankCount: 1, sourceUrl: 'https://learning2ne1.com/view/luyentap.php?id_learning_bit_khoa_hoc=31' });
+  const qs = {}; for (let i = 1; i <= 3; i++) qs[QuizCore.keyOf(mk(i))] = mk(i);
+  const k = i => QuizCore.keyOf(mk(i));
+  // 2 of 3 correct + another attempt showing Q3 alone correct -> Q1,Q2 provable only by inference
+  const atts = [
+    { id: 'x', total: 3, correct: 2, scorePct: 67, items: [1, 2, 3].map(i => ({ key: k(i), value: { blanks: ['v' + i] } })) },
+    { id: 'y', total: 3, correct: 0, scorePct: 0, items: [{ key: k(3), value: { blanks: ['v3'] } }] }
+  ];
+  const ded = QuizVerifier.solveAttempts(atts, { questionsByKey: qs });
+  assert.equal(ded.provenTrue[k(1)]?.direct, false);                  // suy ra được nhưng không trực tiếp
+  const r = QuizVerifier.reconcileDraftsWithDeduction({}, ded, { questionsByKey: qs });
+  assert.equal(r.newlyLocked, 0);                                      // không tự chốt
+  const old = { [k(1)]: { value: { blanks: ['v1'] }, by: 'claude', locked: true, provenBy: 'math', rev: 1 } };
+  const r2 = QuizVerifier.reconcileDraftsWithDeduction(old, ded, { questionsByKey: qs });
+  assert.equal(r2.answers[k(1)].locked, false);                        // chốt cũ do suy luận bị gỡ
+  const r3 = QuizVerifier.reconcileDraftsWithDeduction({}, QuizVerifier.solveAttempts([{ id: 'z', total: 3, correct: 2, scorePct: 67, items: [1, 2].map(i => ({ key: k(i), value: { blanks: ['v' + i] } })) }], { questionsByKey: qs }), { questionsByKey: qs });
+  assert.equal(r3.newlyLocked, 2);                                     // điền 2, đúng 2 -> chốt cả 2
+});
+
+test('match answers are never locked or overwritten by attempt scores, only by the server answer', () => {
+  const q = { type: 'match', questionId: '9079', question: 'Ghep noi', sourceUrl: 'https://learning2ne1.com/view/luyentap.php?id_learning_bit_khoa_hoc=31',
+    matchData: { colA: [{ key: 'a', text: 'AI' }, { key: 'b', text: '5G' }], colB: [{ key: '1', text: 'Nen' }, { key: '2', text: 'Bang thong' }], pairs: [] } };
+  const k = QuizCore.keyOf(q), qs = { [k]: q };
+  const wrong = { pairs: [{ a: 'a', b: '2' }, { a: 'b', b: '1' }] }, right = { pairs: [{ a: 'a', b: '1' }, { a: 'b', b: '2' }] };
+  const ded = QuizVerifier.solveAttempts([{ id: 'x', total: 1, correct: 1, scorePct: 100, items: [{ key: k, value: wrong }] }], { questionsByKey: qs });
+  assert.equal(ded.provenTrue[k]?.direct, true);
+  const r = QuizVerifier.reconcileDraftsWithDeduction({ [k]: { value: right, by: 'claude', rev: 1 } }, ded, { questionsByKey: qs });
+  assert.equal(r.newlyLocked, 0);
+  assert.deepEqual(r.answers[k].value, right);                         // không bị ghi đè bằng cặp "10/10"
+  const old = { [k]: { value: wrong, by: 'claude', locked: true, provenBy: 'math', proofDirect: true, rev: 1 } };
+  assert.equal(QuizVerifier.reconcileDraftsWithDeduction(old, ded, { questionsByKey: qs }).answers[k].locked, false); // chốt cũ bị gỡ
 });
