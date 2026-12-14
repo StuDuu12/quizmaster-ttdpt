@@ -94,6 +94,10 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       .then(info => respond({ ok: true, info })).catch(error => respond({ ok: false, error: String(error.message || error) }));
     return true;
   }
+  if (message?.type === 'quizmaster_shared_preset') {
+    fetchSharedPreset().then(preset => respond({ ok: !!preset, preset })).catch(() => respond({ ok: false }));
+    return true;
+  }
   if (message?.type === 'quizmaster_ensure_preset') {
     ensurePreset().then(preset => respond({ ok: true, preset })).catch(() => respond({ ok: false }));
     return true;
@@ -1104,8 +1108,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.36';
-      return { ok: true, runnerApiVersion: '3.4.36', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.37';
+      return { ok: true, runnerApiVersion: '3.4.37', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 
@@ -1151,8 +1155,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.36';
-      return { ok: true, runnerApiVersion: '3.4.36', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.37';
+      return { ok: true, runnerApiVersion: '3.4.37', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 
@@ -1869,17 +1873,23 @@ const syncStore = {
 // Bản clone từ GitHub không có config.js: lấy cấu hình Kho mặc định (URL, khóa publishable, nhóm) từ chính trang deploy của dự án,
 // lưu lại để lần sau dùng ngay, rồi tự đồng bộ giống bản deploy. Chỉ nhận URL *.supabase.co và không bao giờ ghi đè cấu hình dựng sẵn.
 const REMOTE_PRESET_URL = 'https://quizmaster-ttdpt.vercel.app/config.js';
+async function fetchSharedPreset() {
+  const res = await fetch(REMOTE_PRESET_URL, { cache: 'no-store' });
+  const m = res?.ok ? String(await res.text()).match(/QM_WEB_CONFIG\s*=\s*(\{[^;]*\})/) : null;
+  const raw = m ? JSON.parse(m[1]) : null;
+  if (raw && /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(raw.url || '') && /^(sb_publishable_|eyJ)[\w.-]+$/.test(raw.anonKey || '')) {
+    return { url: raw.url, anonKey: raw.anonKey, defaultGroup: QuizSync.GROUP_RE.test(raw.defaultGroup || '') ? raw.defaultGroup : '', defaultRole: raw.defaultRole === 'viewer' ? 'viewer' : 'editor' };
+  }
+  return null;
+}
 async function ensurePreset() {
   const cur = globalThis.QM_WEB_CONFIG || {};
   if (cur.url) return cur;
   try {
     const store = (await chrome.storage.local.get('qm_remote_preset')).qm_remote_preset;
     if (store?.url) { globalThis.QM_WEB_CONFIG = store; return store; }
-    const res = await fetch(REMOTE_PRESET_URL, { cache: 'no-store' });
-    const m = res?.ok ? String(await res.text()).match(/QM_WEB_CONFIG\s*=\s*(\{[^;]*\})/) : null;
-    const raw = m ? JSON.parse(m[1]) : null;
-    if (raw && /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(raw.url || '') && /^(sb_publishable_|eyJ)[\w.-]+$/.test(raw.anonKey || '')) {
-      const preset = { url: raw.url, anonKey: raw.anonKey, defaultGroup: QuizSync.GROUP_RE.test(raw.defaultGroup || '') ? raw.defaultGroup : '', defaultRole: raw.defaultRole === 'viewer' ? 'viewer' : 'editor' };
+    const preset = await fetchSharedPreset();
+    if (preset) {
       globalThis.QM_WEB_CONFIG = preset;
       await chrome.storage.local.set({ qm_remote_preset: preset }).catch(() => {});
       return preset;

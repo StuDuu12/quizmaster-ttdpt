@@ -429,7 +429,7 @@ describe('v3.4.0 MV3 Service Worker 3-Topic Runner E2E orchestration', () => {
     const after = await h.send({ type: 'quizmaster_runner_get_state' });
     assert.equal(after.state.active, false);
     assert.equal(after.state.topics['31'].tabId, null);
-    assert.equal(after.runnerApiVersion, '3.4.36');
+    assert.equal(after.runnerApiVersion, '3.4.37');
     const probeUpd = await h.send({ type: 'quizmaster_runner_update_settings', settings: { probeMode: true } });
     assert.equal(probeUpd.ok, true);
     assert.equal(probeUpd.state.probeMode, true, 'probeMode setting must persist cleanly');
@@ -569,6 +569,12 @@ describe('v3.4.0 MV3 Service Worker 3-Topic Runner E2E orchestration', () => {
     assert.equal(h.storage.qm_remote_preset?.url, 'https://demo.supabase.co');
     const pre = await h.send({ type: 'quizmaster_ensure_preset' });
     assert.equal(pre.preset.defaultGroup, 'kho-test-sync-01');
+    // an extension that already has its own (different) config can still ask for the shared preset explicitly
+    const other = bootBackgroundHarness({ config: { url: 'https://old.supabase.co', anonKey: 'sb_publishable_old', defaultGroup: 'kho-old-0000-0001' }, fetch: mockFetch });
+    const shared = await other.send({ type: 'quizmaster_shared_preset' });
+    assert.equal(shared.ok, true);
+    assert.equal(shared.preset.url, 'https://demo.supabase.co');
+    assert.equal(other.storage.quizmaster_sync?.url, undefined, 'asking for the shared preset must not change local settings');
     // a hostile or malformed preset must never be accepted
     const bad = bootBackgroundHarness({ config: {}, fetch: async () => ({ ok: true, text: async () => 'globalThis.QM_WEB_CONFIG = {"url": "https://evil.example.com", "anonKey": "sb_publishable_x", "defaultGroup": "kho-test-sync-01"};' }) });
     const badPre = await bad.send({ type: 'quizmaster_ensure_preset' });
