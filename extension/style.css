@@ -10402,3 +10402,5 @@ select, input, textarea { max-width: 100%; }
 .qm-version { font: inherit; font-size: 11.5px; font-weight: 600; line-height: 1; padding: 3px 7px; border: 1px solid var(--border-color); border-radius: 999px; background: var(--bg-subtle); color: var(--text-dim); cursor: pointer; font-variant-numeric: tabular-nums; }
 .qm-version:hover { color: var(--primary); border-color: var(--primary); }
 .qm-version:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.sync-join { display: grid; gap: 6px; }
+.sync-join-label { font-size: 12px; font-weight: 600; color: var(--text-dim); }

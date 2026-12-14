@@ -19,7 +19,7 @@
         </span>
         <div class="logo-text">
           <h1>QuizMaster</h1>
-          <button type="button" class="qm-version" id="app-version" translate="no" title="Phiên bản đang chạy. Bấm để xem Có gì mới.">v3.4.34</button>
+          <button type="button" class="qm-version" id="app-version" translate="no" title="Phiên bản đang chạy. Bấm để xem Có gì mới.">v3.4.35</button>
           <select id="header-course-select" class="filter-select" aria-label="Chọn học phần" title="Chuyển nhanh học phần">
             <option value="ttdpt">Truyền thông đa phương tiện</option>
             <option value="__new__">+ Tạo học phần mới...</option>
@@ -117,7 +117,7 @@
               <div class="qm-menu-sep"></div>
               <button type="button" class="qm-menu-item" id="btn-header-shortcuts"><span>Phím tắt bàn phím</span><kbd class="qm-kbd">?</kbd></button>
               <button type="button" class="qm-menu-item" id="btn-header-onboarding"><span>Hướng dẫn nhanh 4 bước</span></button>
-              <button type="button" class="qm-menu-item" id="btn-header-changelog"><span>Có gì mới (v3.4.34)</span></button>
+              <button type="button" class="qm-menu-item" id="btn-header-changelog"><span>Có gì mới (v3.4.35)</span></button>
             </div>
           </div>
         </details>
@@ -435,6 +435,15 @@
             <div class="member-connected-box" id="member-connected-box" hidden>
               <span class="member-connected-badge">Đã kết nối qua mã mời 40s</span>
               <button type="button" id="member-leave-btn" class="btn btn-outline">Rời nhóm</button>
+            </div>
+
+            <div class="sync-join" id="sync-join-row">
+              <span class="sync-join-label">Có mã mời từ máy khác?</span>
+              <span class="sync-code-field">
+                <input type="text" id="sync-join-code" maxlength="600" autocomplete="off" spellcheck="false" aria-label="Mã mời 6 số hoặc liên kết mời" placeholder="Nhập 6 số hoặc dán liên kết mời">
+                <button type="button" id="sync-join-btn" class="btn btn-outline">Tham gia</button>
+              </span>
+              <p id="sync-join-note" class="ai-note" aria-live="polite"></p>
             </div>
 
             <div class="sync-primary-actions" id="sync-primary-actions">
