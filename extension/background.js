@@ -1100,8 +1100,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.30';
-      return { ok: true, runnerApiVersion: '3.4.30', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.31';
+      return { ok: true, runnerApiVersion: '3.4.31', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 
@@ -1147,8 +1147,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.30';
-      return { ok: true, runnerApiVersion: '3.4.30', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.31';
+      return { ok: true, runnerApiVersion: '3.4.31', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 
@@ -1777,7 +1777,7 @@ async function recomputeDeduction(extraAttempt = null) {
   if (extraAttempt?.id && !QuizVerifier.isLegacyPoisonedBanner80Attempt?.(extraAttempt) && !attempts.some(a => a.id === extraAttempt.id)) {
     attempts.unshift(extraAttempt);
   }
-  const trimmed = attempts.slice(0, 200);
+  const trimmed = attempts.slice(0, 500);
   const split = QuizCore.splitBanks(d.quizmaster_bank || {}, d.quizmaster_raw_bank || {});
   const questionsByKey = {};
   const serverProven = {};
@@ -1845,7 +1845,7 @@ const syncStore = {
     for (const doc of newDocs) if (doc?.id) docMap.set(doc.id, doc);
     const attMap = new Map(filterCleanAttempts(d.quizmaster_attempts).map(x => [x.id, x]));
     for (const att of filterCleanAttempts(newAttempts)) if (att?.id) attMap.set(att.id, att);
-    const mergedAttempts = [...attMap.values()].sort((a, b) => String(b.at || '').localeCompare(String(a.at || ''))).slice(0, 200);
+    const mergedAttempts = [...attMap.values()].sort((a, b) => String(b.at || '').localeCompare(String(a.at || ''))).slice(0, 500);
     await chrome.storage.local.set({
       quizmaster_raw_bank: QuizCore.rawBankFrom(d.quizmaster_raw_bank, newRaw.map(QuizCore.toRaw)),
       [QuizAI.ANSWERS_KEY]: { ...(d[QuizAI.ANSWERS_KEY] || {}), ...newAnswers },

@@ -648,7 +648,7 @@
       for (const a of [...remoteAttemptsList, ...(after.attempts || [])]) {
         if (a?.id && !isPoisonedAttempt(a)) mergedAttMap.set(a.id, a);
       }
-      const myAttempts = [...mergedAttMap.values()].sort((a, b) => String(b.at || '').localeCompare(String(a.at || ''))).slice(0, 200);
+      const myAttempts = [...mergedAttMap.values()].sort((a, b) => String(b.at || '').localeCompare(String(a.at || ''))).slice(0, 500);
       attemptsHash = hash(JSON.stringify(myAttempts));
       attemptsNeeded = (myAttempts.length > 0 || remoteAttemptsList.length > 0) && state.attemptsHash !== attemptsHash && !same(myAttempts, remoteAttemptsList);
       if (attemptsNeeded) rows.push({ key: ATTEMPTS_KEY, q: { attempts: myAttempts }, a: null, s: null });

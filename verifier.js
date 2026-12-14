@@ -1174,7 +1174,7 @@
       const p = provenTrue[key], curSig = sigOf(key, cur.value);
       const strongNow = isStrongProof(p, key) && (p.sig || sigOf(key, p.value)) === curSig;
       if (cur.proofDirect && !isMatch(key) && !(p && (p.sig || sigOf(key, p.value)) !== curSig && isStrongProof(p, key))) {
-        continue;   // đã chốt từ lượt đúng toàn bộ trước đây (lượt cũ có thể đã trôi khỏi 200 lượt): giữ
+        continue;   // đã chốt từ lượt đúng toàn bộ trước đây (lượt cũ có thể đã trôi khỏi 500 lượt): giữ
       }
       if (strongNow) {
         if (!cur.proofDirect) { nextAnswers[key] = { ...cur, proofDirect: true }; }
