@@ -10404,3 +10404,17 @@ select, input, textarea { max-width: 100%; }
 .qm-version:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .sync-join { display: grid; gap: 6px; }
 .sync-join-label { font-size: 12px; font-weight: 600; color: var(--text-dim); }
+/* Lịch sử lượt: câu nối cột và sắp xếp hiển thị dạng danh sách */
+.qm-hist-answer:has(.qm-hist-pairs, .qm-hist-seq) > .qm-hist-label { display: block; margin-bottom: 6px; }
+.qm-hist-pairs, .qm-hist-seq { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.qm-hist-pairs li { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.4fr); gap: 12px; align-items: start; padding: 8px 12px; background: var(--bg-subtle); border: 1px solid var(--border-color); border-radius: var(--radius-sm); overflow-wrap: anywhere; }
+.qm-hist-a { font-weight: 600; }
+.qm-hist-arrow { color: var(--primary); font-weight: 700; }
+.qm-hist-seq { counter-reset: hseq; }
+.qm-hist-seq li { counter-increment: hseq; display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; align-items: start; padding: 7px 12px; background: var(--bg-subtle); border: 1px solid var(--border-color); border-radius: var(--radius-sm); overflow-wrap: anywhere; }
+.qm-hist-seq li::before { content: counter(hseq); font-variant-numeric: tabular-nums; font-weight: 700; font-size: 12px; text-align: center; padding: 1px 0; border-radius: 999px; background: var(--bg-card); border: 1px solid var(--border-strong); color: var(--text-dim); }
+.qm-hist-pairs li.is-diff, .qm-hist-seq li.is-diff { background: var(--danger-soft, rgba(220, 38, 38, .08)); border-color: var(--danger-border, rgba(220, 38, 38, .35)); }
+@media (max-width: 640px) {
+  .qm-hist-pairs li { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .qm-hist-arrow { transform: rotate(90deg); justify-self: start; margin-left: 4px; }
+}

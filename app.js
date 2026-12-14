@@ -144,7 +144,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     let swReloaded = false;
     const reloadOnSwUpdate = ver => {
       if (swReloaded) return;
-      const tag = String(ver || 'v3.4.37');
+      const tag = String(ver || 'v3.4.38');
       try {
         if (sessionStorage.getItem('qm_sw_reloaded') === tag) return;
         sessionStorage.setItem('qm_sw_reloaded', tag);
@@ -153,7 +153,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       location.reload();
     };
     navigator.serviceWorker.addEventListener?.('controllerchange', () => {
-      if (hadController) reloadOnSwUpdate('v3.4.37');
+      if (hadController) reloadOnSwUpdate('v3.4.38');
     });
     navigator.serviceWorker.addEventListener?.('message', ev => {
       if (ev.data?.type === 'QUIZMASTER_SW_UPDATED') reloadOnSwUpdate(ev.data.version);
@@ -1858,6 +1858,34 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (V?.formatAnswerPreview) return V.formatAnswerPreview(q, v).replace(/ -> /g, ' → ');
     return JSON.stringify(v);
   }
+  // Câu nối cột / sắp xếp hiển thị thành danh sách (mỗi cặp một dòng, mỗi bước một số thứ tự) thay vì một dòng dài.
+  const histFold = s => String(s ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+  function histPairRows(q, v, sig) {
+    const pairs = v?.pairs || [];
+    if (pairs.length && !pairs.some(p => p.colA) && String(sig || '').startsWith('match:')) {
+      return String(sig).slice(6).split('|').map(x => { const [a, b] = x.split('=>'); return { a: a || '', b: b || '' }; });
+    }
+    const A = new Map((q?.matchData?.colA || []).map(x => [String(x.key), x.text])), B = new Map((q?.matchData?.colB || []).map(x => [String(x.key), x.text]));
+    return pairs.map(p => ({ a: p.colA || A.get(String(p.a)) || String(p.a ?? ''), b: p.colB || B.get(String(p.b)) || String(p.b ?? '') }));
+  }
+  // Mốc so sánh để tô đỏ phần khác nhau giữa đáp án đã nộp và Kho hiện tại.
+  function histCompareRef(q, v, sig) {
+    if (v?.pairs) return new Map(histPairRows(q, v, sig).map(r => [histFold(r.a), histFold(r.b)]));
+    if (Array.isArray(v?.order)) return v.order.map(histFold);
+    return null;
+  }
+  function histAnswerHtml(q, item, ref) {
+    const v = item?.value;
+    if (!v) return '<em>Bỏ trống</em>';
+    if (v.pairs) {
+      const rows = histPairRows(q, v, item.sig);
+      if (rows.length) return `<ul class="qm-hist-pairs">${rows.map(r => `<li${ref instanceof Map && ref.get(histFold(r.a)) !== histFold(r.b) ? ' class="is-diff"' : ''}><span class="qm-hist-a">${escapeHtml(r.a)}</span><span class="qm-hist-arrow" aria-hidden="true">→</span><span class="qm-hist-b">${escapeHtml(r.b)}</span></li>`).join('')}</ul>`;
+    }
+    if (Array.isArray(v.order) && v.order.length) {
+      return `<ol class="qm-hist-seq">${v.order.map((s, i) => `<li${Array.isArray(ref) && ref[i] !== histFold(s) ? ' class="is-diff"' : ''}>${escapeHtml(s)}</li>`).join('')}</ol>`;
+    }
+    return escapeHtml(histAnswerText(q, item));
+  }
   function histItemStatus(q, item) {
     const sig = item?.sig || (V?.canonicalAnswer && q ? V.canonicalAnswer(q, item.value) : null);
     if (!item?.value || !sig) return { cls: 'is-none', label: 'Bỏ trống' };
@@ -1989,13 +2017,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     const rows = a.items.map((it, i) => {
       const q = qmap.get(it.key), st = histItemStatus(q, it), type = Q.typeOf(q || { type: it.type });
       const kho = q ? khoAnswer(q) : null;
-      const khoText = kho?.value && V?.formatAnswerPreview ? V.formatAnswerPreview(q, kho.value).replace(/ -> /g, ' → ') : '';
+      const subRef = histCompareRef(q, it.value, it.sig);
       const sameAsKho = kho?.value && V?.canonicalAnswer && V.canonicalAnswer(q, kho.value) === (it.sig || V.canonicalAnswer(q, it.value));
       return `<article class="bank-card kho-card qm-hist-item">
         <header class="kho-card-head"><span class="kho-num kho-index-stamp">${String(i + 1).padStart(2, '0')}</span><span class="q-type-badge kho-badge">${typeLabels[type] || escapeHtml(it.type || '')}</span><span class="qm-hist-status ${st.cls}">${st.label}</span></header>
         <h3 class="bank-card-q kho-q-text">${q ? escapeHtml(q.question || '') : `<em>Câu không còn trong Kho (${escapeHtml(it.key)})</em>`}</h3>
-        <div class="qm-hist-answer"><span class="qm-hist-label">Đã nộp:</span> ${it.value ? escapeHtml(histAnswerText(q, it)) : '<em>Bỏ trống</em>'}</div>
-        ${kho?.value ? `<div class="qm-hist-answer is-kho"><span class="qm-hist-label">Kho hiện tại${kho.locked ? ' (đã chốt)' : ''}:</span> ${sameAsKho ? '<em>giống đáp án đã nộp</em>' : escapeHtml(khoText)}</div>` : ''}
+        <div class="qm-hist-answer"><span class="qm-hist-label">Đã nộp:</span> ${histAnswerHtml(q, it, null)}</div>
+        ${kho?.value ? `<div class="qm-hist-answer is-kho"><span class="qm-hist-label">Kho hiện tại${kho.locked ? ' (đã chốt)' : ''}:</span> ${sameAsKho ? '<em>giống đáp án đã nộp</em>' : histAnswerHtml(q, { value: kho.value }, subRef)}</div>` : ''}
       </article>`;
     }).join('');
     body.innerHTML = `<div class="qm-hist-detail-head"><span class="qm-hist-score ${histScore(a) >= 100 ? 'is-ok' : histScore(a) >= 80 ? 'is-mid' : 'is-low'}">${histScore(a)}%</span><div><b>${escapeHtml(histTopicName(a.topicKey))}</b><div class="qm-hist-sub">${escapeHtml(histWhen(a))} · ${a.correct ?? '?'}/${a.total ?? a.items.length} đúng${a.url ? ` · <a href="${escapeHtml(safeUrl(a.url) || '#')}" target="_blank" rel="noopener noreferrer">mở trang LMS ↗</a>` : ''}</div></div></div>
@@ -6892,7 +6920,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       { category: 'Công cụ', title: 'Xem Thống kê độ phủ, 417-Tile & Kế hoạch thi', subtitle: 'Độ phủ chủ đề, đồng thuận AI, bản đồ 417 câu', run: () => openAnalyticsDashboard() },
       { category: 'Công cụ', title: 'Kiểm tra sức khỏe & Sao lưu 5 mốc (SHA-256)', subtitle: 'Supabase, Telemetry, bộ nhớ ảnh, khôi phục nhanh', run: () => openHealthBackupModal() },
       { category: 'Công cụ', title: 'Mở Hướng dẫn nhanh 4 bước (Onboarding)', run: () => UI?.openOnboardingModal?.() },
-      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.37', run: () => UI?.openChangelogModal?.('3.4.37') },
+      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.38', run: () => UI?.openChangelogModal?.('3.4.38') },
       { category: 'Công cụ', title: 'Thu gọn / mở rộng thanh bộ lọc bên trái', shortcut: '[', run: () => UI?.display?.toggleSidebar?.() },
       { category: 'Công cụ', title: 'Đổi giao diện Sáng / Tối / Giấy ấm', subtitle: `Hiện tại: ${UI?.theme?.label?.() || 'Sáng'}`, run: () => UI?.theme?.cycle?.() },
       { category: 'Công cụ', title: 'Đổi mật độ thẻ: Thoáng / Gọn', subtitle: `Hiện tại: ${UI?.display?.get?.().density === 'compact' ? 'Gọn' : 'Thoáng'}`, run: () => UI?.display?.setDensity?.(UI.display.get().density === 'compact' ? 'comfortable' : 'compact') },
@@ -7151,15 +7179,15 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById('btn-header-projector')?.addEventListener('click', () => { closeTools(); openProjectorForKho(); });
     document.getElementById('btn-header-shortcuts')?.addEventListener('click', () => { closeTools(); UI.openShortcutsModal(); });
     document.getElementById('btn-header-onboarding')?.addEventListener('click', () => { closeTools(); UI.openOnboardingModal?.(); });
-    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.37'); });
+    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.38'); });
     // Huy hiệu phiên bản: extension đọc từ manifest (bản đang thật sự chạy), web dùng bản dựng.
     const verBtn = document.getElementById('app-version');
     if (verBtn) {
-      let ver = '3.4.37';
+      let ver = '3.4.38';
       try { if (extStore) ver = chrome.runtime.getManifest().version || ver; } catch {}
       verBtn.textContent = `v${ver}`;
       verBtn.title = `QuizMaster ${ver} (${extStore ? 'Extension' : 'Web'}). Bấm để xem Có gì mới.`;
-      verBtn.addEventListener('click', () => UI.openChangelogModal?.('3.4.37'));
+      verBtn.addEventListener('click', () => UI.openChangelogModal?.('3.4.38'));
     }
     document.getElementById('kho-focus-triage')?.addEventListener('click', () => openFocusTriage(0));
     document.getElementById('kho-add-question')?.addEventListener('click', () => openManualQuestionModal(null));
@@ -7579,14 +7607,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     window.addEventListener('hashchange', () => { handleHashDeepLink().catch(() => {}); });
     handleHashDeepLink().catch(() => {});
 
-    // 5. One-time What's New (v3.4.37) check
+    // 5. One-time What's New (v3.4.38) check
     try {
       const seen = localStorage.getItem('qm_changelog_seen');
-      if (seen && seen !== '3.4.37' && UI?.openChangelogModal) {
+      if (seen && seen !== '3.4.38' && UI?.openChangelogModal) {
         // Show only for upgrading users who already used an earlier version
-        UI.openChangelogModal('3.4.37');
+        UI.openChangelogModal('3.4.38');
       } else if (!seen) {
-        localStorage.setItem('qm_changelog_seen', '3.4.37');
+        localStorage.setItem('qm_changelog_seen', '3.4.38');
       }
     } catch {}
     initRunnerMonitorUI();
@@ -7650,7 +7678,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             ok: false,
             staleSw: isStale,
             error: isStale
-              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.37). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
+              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.38). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
               : msg
           };
         });
@@ -7967,7 +7995,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       } else if (connected) {
         connPill.className = 'qm-runner-conn-pill is-connected';
         connPill.textContent = extStore
-          ? (runnerSwVerified ? 'Extension v3.4.37 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
+          ? (runnerSwVerified ? 'Extension v3.4.38 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
           : `Vercel ↔ Extension${runnerBridgeVersion ? ' v' + runnerBridgeVersion : ''} · Tự động đầy đủ`;
       } else {
         connPill.className = 'qm-runner-conn-pill is-connected';
