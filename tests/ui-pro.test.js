@@ -1446,7 +1446,7 @@ test('ui-pro.js and style.css pass strict Low-RAM, CSP, brace-balance, and anti-
 
   const cardBlock = cssCode.match(/\.kho \.kho-card \{[\s\S]*?\}/);
   assert.ok(cardBlock, '.kho .kho-card rule must exist');
-  assert.ok(cardBlock[0].includes('content-visibility: auto'), '.kho-card must use content-visibility: auto');
+  assert.ok(!/content-visibility\s*:\s*auto/.test(cardBlock[0].replace(/\/\*[\s\S]*?\*\//g, '')), '.kho-card must NOT use content-visibility: auto (variable card heights make the page jump while scrolling)');
   assert.ok(cardBlock[0].includes('contain: layout style'), '.kho-card must use contain: layout style');
   assert.ok(!/backdrop-filter/i.test(cardBlock[0]), '.kho-card must never use backdrop-filter');
   assert.ok(cssCode.includes('[data-motion="lite"] .qm-modal-backdrop'), 'lite motion must disable modal backdrop-filter');
