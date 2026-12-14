@@ -1100,8 +1100,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.26';
-      return { ok: true, runnerApiVersion: '3.4.26', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.27';
+      return { ok: true, runnerApiVersion: '3.4.27', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 
@@ -1147,8 +1147,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.26';
-      return { ok: true, runnerApiVersion: '3.4.26', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.27';
+      return { ok: true, runnerApiVersion: '3.4.27', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 
@@ -1352,6 +1352,9 @@ async function handleRunnerMessage(message, sender) {
 
       if (action === 'continue') {
         clearRunnerAdvanceTimer(bitId);
+        // Bấm Tiếp tục LT = muốn chạy cả quy trình (điền theo Kho -> nộp): phải bật lại runner, nếu không trang đề mở ra chỉ ở chế độ xem.
+        state.active = true;
+        topic.enabled = true;
         topic.paused = false;
         topic.pauseReason = '';
         const targetUrl = QuizRunner.topicPracticeUrl(topic, state.host);

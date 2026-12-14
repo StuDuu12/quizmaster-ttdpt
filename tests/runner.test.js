@@ -429,10 +429,19 @@ describe('v3.4.0 MV3 Service Worker 3-Topic Runner E2E orchestration', () => {
     const after = await h.send({ type: 'quizmaster_runner_get_state' });
     assert.equal(after.state.active, false);
     assert.equal(after.state.topics['31'].tabId, null);
-    assert.equal(after.runnerApiVersion, '3.4.26');
+    assert.equal(after.runnerApiVersion, '3.4.27');
     const probeUpd = await h.send({ type: 'quizmaster_runner_update_settings', settings: { probeMode: true } });
     assert.equal(probeUpd.ok, true);
     assert.equal(probeUpd.state.probeMode, true, 'probeMode setting must persist cleanly');
+
+    // 7b. "Tiếp tục LT" re-arms a stopped runner so the opened practice page auto-fills and submits
+    const stoppedState = await h.send({ type: 'quizmaster_runner_get_state' });
+    assert.equal(stoppedState.state.active, false);
+    const contRes = await h.send({ type: 'quizmaster_runner_topic_action', bitId: '45', action: 'continue' });
+    assert.equal(contRes.ok, true);
+    assert.equal(contRes.state.active, true, 'continue must re-activate the runner');
+    assert.equal(contRes.state.topics['45'].enabled, true);
+    assert.equal(contRes.state.topics['45'].paused, false);
 
     // 8. Per-topic hunt_topic isolates ONLY topic #34 (pauses #31 & #45) and pin_question/unpin_question works
     const huntRes = await h.send({ type: 'quizmaster_runner_topic_action', bitId: '34', action: 'hunt_topic', questionKey: 'site:learning2ne1.com:id:4005' });
