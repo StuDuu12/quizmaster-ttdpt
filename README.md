@@ -24,6 +24,9 @@ Chrome Extension (Manifest V3) + Web/PWA quản lý Kho câu hỏi, ôn tập, p
 | `giao_trinh/` | Giáo trình PDF |
 | `build_web.py`, `build_release.py`, `sync_assets.py` | Script đóng gói và đồng bộ |
 
+## Cho người clone repo: nối vào Kho của chủ Kho
+Repo không chứa dữ liệu 427 câu (nằm trên Supabase) và không chứa cấu hình kết nối. Chủ Kho mở QuizMaster, panel **Đồng bộ nhóm**, bấm **Chép liên kết mời** (hoặc đưa QR 6 số, hiệu lực 40 giây). Người mới dán liên kết vào ô **Nhập mã số** trên màn hình Kho là vào được, không cần file cấu hình. Mã 6 số trần chỉ dùng được trên máy đã biết máy chủ Supabase, và chỉ khi máy chủ Kho đang mở QuizMaster.
+
 ## Cài đặt & Chạy cục bộ
 
 ### 1. Cấu hình đồng bộ nhóm (tuỳ chọn)

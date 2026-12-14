@@ -1100,8 +1100,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.32';
-      return { ok: true, runnerApiVersion: '3.4.32', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.33';
+      return { ok: true, runnerApiVersion: '3.4.33', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 
@@ -1147,8 +1147,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.32';
-      return { ok: true, runnerApiVersion: '3.4.32', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.33';
+      return { ok: true, runnerApiVersion: '3.4.33', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 
@@ -1866,7 +1866,7 @@ async function resolveEffectiveSyncSettings(saved, { persist = false } = {}) {
   const preset = globalThis.QM_WEB_CONFIG || {};
   const presetUrl = preset.url || '';
   const presetKey = preset.anonKey || '';
-  if (!saved?.group && !saved?.leftDefault && QuizSync.GROUP_RE.test(preset.defaultGroup || '')) {
+  if (!saved?.group && !saved?.leftDefault && !saved?.customServer && QuizSync.GROUP_RE.test(preset.defaultGroup || '')) {
     const next = {
       url: presetUrl,
       anonKey: presetKey,
@@ -1886,7 +1886,7 @@ async function resolveEffectiveSyncSettings(saved, { persist = false } = {}) {
   if (saved?.group) {
     const next = {
       ...saved,
-      ...(presetUrl ? { url: presetUrl, anonKey: presetKey } : {})
+      ...(presetUrl && !saved.customServer ? { url: presetUrl, anonKey: presetKey } : {})
     };
     if (saved.group === preset.defaultGroup && saved.role === 'viewer' && !saved.explicitViewer && preset.defaultRole === 'editor') {
       next.role = 'editor';
@@ -1896,7 +1896,9 @@ async function resolveEffectiveSyncSettings(saved, { persist = false } = {}) {
     }
     return next;
   }
-  return { ...(presetUrl ? { url: presetUrl, anonKey: presetKey } : {}), enabled: false };
+  // Chưa có nhóm: máy chủ lấy từ liên kết mời (customServer) hoặc người dùng tự nhập thắng cấu hình dựng sẵn.
+  const own = saved?.url ? { url: saved.url, anonKey: saved.anonKey, customServer: !!saved.customServer } : null;
+  return { ...((saved?.customServer || !presetUrl) && own ? own : presetUrl ? { url: presetUrl, anonKey: presetKey } : {}), enabled: false };
 }
 
 let syncing = null, syncTimer = null;

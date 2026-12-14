@@ -116,7 +116,7 @@
               <div class="qm-menu-sep"></div>
               <button type="button" class="qm-menu-item" id="btn-header-shortcuts"><span>Phím tắt bàn phím</span><kbd class="qm-kbd">?</kbd></button>
               <button type="button" class="qm-menu-item" id="btn-header-onboarding"><span>Hướng dẫn nhanh 4 bước</span></button>
-              <button type="button" class="qm-menu-item" id="btn-header-changelog"><span>Có gì mới (v3.4.32)</span></button>
+              <button type="button" class="qm-menu-item" id="btn-header-changelog"><span>Có gì mới (v3.4.33)</span></button>
             </div>
           </div>
         </details>
@@ -451,6 +451,7 @@
                 <span class="totp-digits" id="totp-code" aria-live="polite">--- ---</span>
                 <button type="button" id="totp-copy" class="btn btn-primary totp-copy-btn">Chép mã</button>
               </div>
+              <button type="button" id="totp-copy-link" class="btn btn-outline" title="Liên kết kèm địa chỉ máy chủ: máy chưa cài cấu hình vẫn vào được Kho của bạn">Chép liên kết mời</button>
               <div class="totp-progress-track"><div class="totp-progress-fill" id="totp-bar"></div></div>
               <div class="qm-qr-box" id="totp-qr-box" aria-label="Mã QR tham gia nhanh 40 giây"></div>
             </div>
@@ -511,7 +512,7 @@
             <h3 id="kho-welcome-title">Nhập mã số để đồng bộ Kho câu hỏi</h3>
             <p>Nhập mã mời 6 số (hiệu lực 40 giây), quét mã QR, hoặc nhập mã nhóm dạng số để mở Kho dùng chung.</p>
             <div class="kho-join-row">
-              <input type="text" id="kho-join-code" class="totp-join-input" inputmode="numeric" maxlength="64" autocomplete="one-time-code" spellcheck="false" placeholder="vd: 482 915">
+              <input type="text" id="kho-join-code" class="totp-join-input" maxlength="600" autocomplete="one-time-code" spellcheck="false" placeholder="vd: 482 915 hoặc dán liên kết mời">
               <button type="button" id="kho-join" class="btn btn-primary">Vào Kho</button>
               <button type="button" id="kho-create-group" class="btn btn-outline">Tạo mã nhóm</button>
               <button type="button" id="kho-open-default" class="btn btn-outline" hidden>Mở Kho mặc định</button>
