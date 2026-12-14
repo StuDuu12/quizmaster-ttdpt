@@ -10342,3 +10342,58 @@ input:checked + .kho-opt-check {
   :root:not([data-theme="light"]) .qm-hist-score.is-low, :root:not([data-theme="light"]) .qm-hist-status.is-err { background: rgba(220,38,38,.2); color: #fca5a5; }
 }
 @media (max-width: 640px) { .qm-hist-tab { min-width: 100px; max-width: 200px; } .qm-hist-row { gap: 10px; padding: 10px; } }
+
+/* ==========================================================================
+   RESPONSIVE HARDENING (v3.4.30): điện thoại, máy tính bảng, side panel hẹp, tai thỏ
+   ========================================================================== */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+img, video, canvas, svg { max-width: 100%; }
+select, input, textarea { max-width: 100%; }
+.qm-session-controls > *, .qm-inline-field { min-width: 0; max-width: 100%; }
+.qm-inline-field select, .qm-inline-field input { min-width: 0; width: 100%; }
+
+@media (max-width: 720px) {
+  /* Menu thả xuống (Hiển thị / Công cụ / Nhập-xuất Kho) thành bảng nổi gọn trên thanh điều hướng dưới, không tràn khỏi màn hình */
+  .qm-header-menu-panel,
+  .qm-header-menu.is-align-left .qm-header-menu-panel,
+  .kho-more-list {
+    position: fixed;
+    left: 10px;
+    right: 10px;
+    top: auto;
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+    min-width: 0;
+    max-height: min(70dvh, 520px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    z-index: 1500;
+  }
+  /* Gợi ý phím tắt vô nghĩa trên màn hình cảm ứng */
+  .qm-kbd { display: none; }
+  #btn-cmd-palette::after { content: "Lệnh"; }
+  /* Thanh tiện ích xuống hàng riêng, không đè lên logo */
+  .app-header .header-right { grid-column: 1 / -1; grid-row: 3; min-width: 0; }
+  .qm-header-utils { flex-wrap: wrap; gap: 6px; }
+  /* Ô chọn, danh sách rộng theo nội dung không được đẩy trang rộng hơn màn hình */
+  .main-container, .kho-main, .kho-side { min-width: 0; }
+  .qm-modal { max-width: 100%; }
+}
+
+@media (pointer: coarse) {
+  /* Vùng chạm tối thiểu ~40px */
+  .btn, .qm-util-btn, .mode-btn, .page-num-btn, .qm-seg-btn, .filter-select, .search-input {
+    min-height: 40px;
+  }
+  .btn, .qm-util-btn { touch-action: manipulation; }
+}
+
+/* Tai thỏ / thanh điều hướng cạnh khi xoay ngang */
+@media (max-width: 720px) {
+  @supports (padding: max(0px)) {
+    .app-header, .main-container {
+      padding-left: max(14px, env(safe-area-inset-left, 0px));
+      padding-right: max(14px, env(safe-area-inset-right, 0px));
+    }
+  }
+}
+.page-jump-wrap { flex-wrap: wrap; max-width: 100%; }
