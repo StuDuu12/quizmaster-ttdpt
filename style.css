@@ -2268,8 +2268,7 @@ body[data-view="bank"] .main-container {
   border: 1px solid var(--border-color);
   border-radius: var(--radius-outer);
   box-shadow: var(--rim-top), var(--shadow-card);
-  content-visibility: auto;
-  contain-intrinsic-size: 0 260px;
+  /* Không dùng content-visibility: chiều cao thẻ thật (ảnh, nối cột) khác chiều cao giả định nên trang giật/nhảy khi cuộn. */
   contain: layout style;
   transition: border-color 140ms ease, box-shadow 160ms ease;
 }
