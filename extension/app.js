@@ -4528,7 +4528,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           continue;
         } catch {}
       } else {
-        content = `[Tệp ${file.name} (${Math.round(file.size / 1024)} KB) - để trích xuất toàn văn PDF/PPTX tự động cho AI, chạy lệnh python import_lms_syllabus.py]`;
+        content = `[Tệp ${file.name} (${Math.round(file.size / 1024)} KB) - để trích xuất toàn văn PDF/PPTX tự động cho AI, chạy lệnh python tools/import_lms_syllabus.py]`;
       }
       const prev = map.get(id);
       map.set(id, {
@@ -5901,7 +5901,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   // ---------- Xóa sạch dữ liệu trên máy này (làm lại từ đầu) ----------
   // Xóa câu hỏi, đáp án, dấu xóa, tên chủ đề, mốc đồng bộ và mốc quét. Giữ API key và mã nhóm. Tắt đồng bộ để lần sau
-  // không kéo dữ liệu cũ từ nhóm về. Kho nhóm trên Supabase KHÔNG bị xóa (xem HUONG_DAN_NHOM.md).
+  // không kéo dữ liệu cũ từ nhóm về. Kho nhóm trên Supabase KHÔNG bị xóa (xem docs/HUONG_DAN_NHOM.md).
   async function resetLocalData() {
     const typed = prompt('Xóa TOÀN BỘ câu hỏi, đáp án tạm, đáp án đã chốt, câu đã xóa và mốc quét trên máy này?\n\n• Không xóa API key và mã nhóm.\n• Đồng bộ nhóm sẽ được TẮT để dữ liệu cũ không bị kéo về.\n• Kho nhóm trên Supabase không bị xóa.\n\nGõ XOA để xác nhận:');
     if (typed === null || typed.trim().toUpperCase() !== 'XOA') return;

@@ -34,7 +34,7 @@ from bs4 import BeautifulSoup
 from collector_cli import clean, key_of, parse_quiz
 from polite_scan import PoliteSession, single_worker
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 MAIN_VIEW = 'https://learning2ne1.com/view/'
 TEST_VIEW = 'https://test.learning2ne1.com/view/'
 HEARTBEAT_PATH = ROOT / '.quizmaster-harvest-state.json'
@@ -382,7 +382,7 @@ def login_both(raw_session: requests.Session, username: str, password: str):
 def push_to_supabase_if_needed(group_code: str):
     if not group_code:
         return
-    push_script = ROOT / 'push_bank.js'
+    push_script = ROOT / 'tools' / 'push_bank.js'
     if push_script.exists():
         subprocess.run(['node', str(push_script), group_code], cwd=str(ROOT), check=False)
 

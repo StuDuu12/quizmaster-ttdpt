@@ -13,10 +13,21 @@ Chrome Extension (Manifest V3) + Web/PWA quản lý Kho câu hỏi, ôn tập, p
 - **Đồng bộ nhóm qua Supabase (`extension/sync.js`):** Đồng bộ câu hỏi, đáp án, ghi chú, lượt điểm `%` qua Realtime WebSocket & mã mời TOTP QR 40 giây.
 - **Phòng Lab Đa phương tiện (`extension/lab-visuals.js`):** Mô phỏng tương tác Mã đường (NRZ, Manchester, AMI, HDB3...), Cây Huffman, CRC, PCM/Nyquist, Hamming và LZW.
 
+## Cấu trúc thư mục
+| Đường dẫn | Nội dung |
+|---|---|
+| `extension/` | Mã nguồn gốc của engine và Chrome Extension (nguồn sửa chính cho các `*.js` dùng chung) |
+| gốc (`app.js`, `index.html`, `style.css`, `sw.js`...) | Bản Web/PWA; `sync_assets.py` sao chép engine từ `extension/` ra đây |
+| `tools/` | Công cụ cào/đẩy dữ liệu bằng dòng lệnh (`auto_farm.py`, `collector_cli.py`, `push_bank.js`...) và file `.bat` khởi chạy |
+| `docs/` | Hướng dẫn (`HUONG_DAN_*.md`, `UPGRADE_NOTES.md`) và `SUPABASE_SETUP.sql` |
+| `tests/` | Kiểm thử Node và Python |
+| `giao_trinh/` | Giáo trình PDF |
+| `build_web.py`, `build_release.py`, `sync_assets.py` | Script đóng gói và đồng bộ |
+
 ## Cài đặt & Chạy cục bộ
 
 ### 1. Cấu hình đồng bộ nhóm (tuỳ chọn)
-Sao chép `web_config.example.json` thành `web_config.json`, điền Project URL, khóa publishable Supabase và mã nhóm của bạn (xem `SUPABASE_SETUP.sql` và `HUONG_DAN_WEB.md`):
+Sao chép `web_config.example.json` thành `web_config.json`, điền Project URL, khóa publishable Supabase và mã nhóm của bạn (xem `docs/SUPABASE_SETUP.sql` và `docs/HUONG_DAN_WEB.md`):
 
 ```bash
 python build_web.py

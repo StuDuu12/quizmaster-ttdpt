@@ -75,9 +75,9 @@ Tiến độ tiện ích lưu trong bộ nhớ tiện ích; CLI lưu `scan_check
 
 ```powershell
 python -m pip install -r requirements.txt
-python auto_farm.py --all-courses --continuous --delay 8 --max-minutes 240
+python tools/auto_farm.py --all-courses --continuous --delay 8 --max-minutes 240
 # Tiếp tục phiên đã lưu, giữ cấu hình cũ:
-python auto_farm.py --resume
+python tools/auto_farm.py --resume
 ```
 
 `--all-courses` chỉ tìm bài luyện tập được liên kết trong các khóa học tài khoản đang truy cập được. Mặc định không có tùy chọn này sẽ quét khóa học 8. Có thể dùng `--course 8`, lặp `--course`, hoặc `--url "https://test.learning2ne1.com/view/luyentap.php?..."` để chọn phạm vi cụ thể. `--delay` mặc định 8 giây giữa các yêu cầu (cộng 0–3 giây ngẫu nhiên); yêu cầu tối thiểu 5 giây. CLI chỉ lặp chu kỳ khi có `--continuous`. `--resume` dùng cấu hình trong tiến độ đã lưu. `Ctrl+C` dừng và lưu.
@@ -102,7 +102,7 @@ Tool chưa xác định chắc chắn tổng số câu hỏi của ngân hàng m
 
 ## Luyện tập và đồng bộ
 
-Mở `index.html` hoặc `start_practice.bat` để xem bản độc lập. Bản độc lập dùng dữ liệu cục bộ của trình duyệt; muốn đưa dữ liệu thu từ extension sang bản này, xuất JSON từ extension rồi nhập vào ngân hàng. Trong bản extension, ngân hàng cập nhật trực tiếp khi bộ quét lưu dữ liệu.
+Mở `index.html` hoặc `tools/start_practice.bat` để xem bản độc lập. Bản độc lập dùng dữ liệu cục bộ của trình duyệt; muốn đưa dữ liệu thu từ extension sang bản này, xuất JSON từ extension rồi nhập vào ngân hàng. Trong bản extension, ngân hàng cập nhật trực tiếp khi bộ quét lưu dữ liệu.
 
 ## Kiểm tra mã
 

@@ -2,7 +2,9 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock
+import sys
 import requests
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'tools'))
 from polite_scan import PoliteSession, retry_delay, single_worker
 
 

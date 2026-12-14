@@ -774,7 +774,7 @@ test('anti-slop, Low-RAM & safety audit: zero emojis, zero em/en-dashes, zero in
     'extension/popup.html',
     'extension/popup.js',
     'extension/manifest.json',
-    'safe_continuous_harvest.py'
+    'tools/safe_continuous_harvest.py'
   ];
   const emojiRe = /\p{Extended_Pictographic}/u;
   const dashRe = /[\u2013\u2014]/;
@@ -791,6 +791,6 @@ test('anti-slop, Low-RAM & safety audit: zero emojis, zero em/en-dashes, zero in
   const contentSrc = fs.readFileSync(path.join(rootDir, 'extension/content.js'), 'utf8');
   assert.equal(/method\s*:\s*['"]POST['"]/i.test(contentSrc), false, 'content.js must never send raw POST fetch');
   assert.match(contentSrc, /action === "submit_practice"[\s\S]*?luyentap\\\.php/);
-  const harvestSrc = fs.readFileSync(path.join(rootDir, 'safe_continuous_harvest.py'), 'utf8');
+  const harvestSrc = fs.readFileSync(path.join(rootDir, 'tools/safe_continuous_harvest.py'), 'utf8');
   assert.equal(/\.post\([^)]*score_luyen_tap|request\(\s*['"]POST['"][^)]*score_luyen_tap/i.test(harvestSrc), false, 'safe_continuous_harvest.py must never POST to score_luyen_tap');
 });

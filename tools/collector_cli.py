@@ -14,7 +14,7 @@ import requests
 from polite_scan import PoliteSession, single_worker
 from bs4 import BeautifulSoup
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 BASE = 'https://test.learning2ne1.com/view/'
 
 
@@ -198,7 +198,7 @@ def save_bank(bank, report):
         tmp.replace(path)
     report.update(total=len(items), verified=sum(q.get('answerStatus') == 'verified' for q in items), at=now())
     report['partialOrMissing'] = len(items) - report['verified']
-    (ROOT / 'scan_report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
+    (ROOT / 'tools' / 'scan_report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
 
 
 def request(session, url, **kwargs):

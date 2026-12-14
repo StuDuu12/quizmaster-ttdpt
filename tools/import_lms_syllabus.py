@@ -14,7 +14,7 @@ from xml.etree import ElementTree as ET
 import requests
 from bs4 import BeautifulSoup
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / 'giao_trinh'
 DEFAULT_FOLDER_URL = 'https://lms.learning2ne1.com/mod/folder/view.php?id=1675'
 
@@ -58,7 +58,7 @@ def extract_pptx_text(path: Path) -> tuple[str, int]:
 
 
 def load_visual_notes() -> dict:
-    p = ROOT / 'syllabus_visual_notes.json'
+    p = Path(__file__).resolve().parent / 'syllabus_visual_notes.json'
     if p.exists():
         try:
             return json.loads(p.read_text(encoding='utf-8'))
