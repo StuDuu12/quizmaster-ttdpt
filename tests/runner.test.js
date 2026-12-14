@@ -429,7 +429,7 @@ describe('v3.4.0 MV3 Service Worker 3-Topic Runner E2E orchestration', () => {
     const after = await h.send({ type: 'quizmaster_runner_get_state' });
     assert.equal(after.state.active, false);
     assert.equal(after.state.topics['31'].tabId, null);
-    assert.equal(after.runnerApiVersion, '3.4.35');
+    assert.equal(after.runnerApiVersion, '3.4.36');
     const probeUpd = await h.send({ type: 'quizmaster_runner_update_settings', settings: { probeMode: true } });
     assert.equal(probeUpd.ok, true);
     assert.equal(probeUpd.state.probeMode, true, 'probeMode setting must persist cleanly');
@@ -546,6 +546,33 @@ describe('v3.4.0 MV3 Service Worker 3-Topic Runner E2E orchestration', () => {
     const resLeft = await leftHarness.send({ type: 'quizmaster_sync_if_stale', maxAgeMs: 0 });
     assert.equal(resLeft.skipped, true);
     assert.equal(leftHarness.storage.quizmaster_sync.group, '');
+  });
+
+  test('Background SW without config.js (cloned repo) fetches the default Kho preset from the deploy and auto-joins', async () => {
+    const hostPerm = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'extension', 'manifest.json'), 'utf8')).host_permissions;
+    assert.ok(hostPerm.includes('https://quizmaster-ttdpt.vercel.app/*'), 'manifest must allow fetching the deploy preset');
+    const seen = [];
+    const mockFetch = async (url, init = {}) => {
+      const u = String(url);
+      seen.push(u);
+      if (u === 'https://quizmaster-ttdpt.vercel.app/config.js') {
+        return { ok: true, text: async () => 'globalThis.QM_WEB_CONFIG = {"url": "https://demo.supabase.co", "anonKey": "sb_publishable_demo", "defaultGroup": "kho-test-sync-01", "defaultRole": "editor"};' };
+      }
+      if (u.includes('/rest/v1/kho_items')) return { ok: true, json: async () => [], headers: { get: () => (/limit=1/.test(u) ? '0-0/0' : null) } };
+      return { ok: true, json: async () => null, headers: { get: () => null } };
+    };
+    const h = bootBackgroundHarness({ config: {}, fetch: mockFetch });
+    const res = await h.send({ type: 'quizmaster_sync_if_stale', maxAgeMs: 0 });
+    assert.equal(res.ok, true);
+    assert.equal(h.storage.quizmaster_sync?.group, 'kho-test-sync-01');
+    assert.equal(h.storage.quizmaster_sync?.url, 'https://demo.supabase.co');
+    assert.equal(h.storage.qm_remote_preset?.url, 'https://demo.supabase.co');
+    const pre = await h.send({ type: 'quizmaster_ensure_preset' });
+    assert.equal(pre.preset.defaultGroup, 'kho-test-sync-01');
+    // a hostile or malformed preset must never be accepted
+    const bad = bootBackgroundHarness({ config: {}, fetch: async () => ({ ok: true, text: async () => 'globalThis.QM_WEB_CONFIG = {"url": "https://evil.example.com", "anonKey": "sb_publishable_x", "defaultGroup": "kho-test-sync-01"};' }) });
+    const badPre = await bad.send({ type: 'quizmaster_ensure_preset' });
+    assert.ok(!badPre.preset?.url, 'non-supabase URL must be rejected');
   });
 
   test('Background SW record_attempt immediately unlocks a math-locked or user-locked answer proven wrong', async () => {

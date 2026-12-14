@@ -25,7 +25,7 @@ Chrome Extension (Manifest V3) + Web/PWA quản lý Kho câu hỏi, ôn tập, p
 | `build_web.py`, `build_release.py`, `sync_assets.py` | Script đóng gói và đồng bộ |
 
 ## Cho người clone repo: nối vào Kho của chủ Kho
-Repo không chứa dữ liệu 427 câu (nằm trên Supabase) và không chứa cấu hình kết nối. Chủ Kho mở QuizMaster, panel **Đồng bộ nhóm**, bấm **Chép liên kết mời** (hoặc đưa QR 6 số, hiệu lực 40 giây). Người mới dán liên kết vào ô **Nhập mã số** trên màn hình Kho là vào được, không cần file cấu hình. Mã 6 số trần chỉ dùng được trên máy đã biết máy chủ Supabase, và chỉ khi máy chủ Kho đang mở QuizMaster.
+Repo không chứa dữ liệu 427 câu (nằm trên Supabase) và không chứa cấu hình kết nối. Extension chưa có `config.js` sẽ tự lấy cấu hình Kho mặc định từ trang deploy (`quizmaster-ttdpt.vercel.app/config.js`, chỉ nhận URL `*.supabase.co`) rồi tự đồng bộ giống bản deploy; cần có mạng lần đầu. Ngoài ra, chủ Kho mở QuizMaster, panel **Đồng bộ nhóm**, bấm **Chép liên kết mời** (hoặc đưa QR 6 số, hiệu lực 40 giây). Người mới dán liên kết vào ô **Nhập mã số** trên màn hình Kho là vào được, không cần file cấu hình. Mã 6 số trần chỉ dùng được trên máy đã biết máy chủ Supabase, và chỉ khi máy chủ Kho đang mở QuizMaster.
 
 ## Cài đặt & Chạy cục bộ
 

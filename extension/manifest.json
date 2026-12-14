@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "QuizMaster - Trợ lý Trích xuất & Luyện tập Tự động",
-  "version": "3.4.35",
+  "version": "3.4.36",
   "description": "Tự động trích xuất ngân hàng câu hỏi & đáp án đúng từ trang kết quả, đối chiếu và tự động điền/gợi ý đáp án khi luyện tập thi.",
   "permissions": [
     "storage",
@@ -17,7 +17,8 @@
     "*://*.learning2ne1.com/*",
     "https://api.anthropic.com/*",
     "https://generativelanguage.googleapis.com/*",
-    "https://*.supabase.co/*"
+    "https://*.supabase.co/*",
+    "https://quizmaster-ttdpt.vercel.app/*"
   ],
   "side_panel": {
     "default_path": "practice.html"
