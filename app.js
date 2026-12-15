@@ -144,7 +144,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     let swReloaded = false;
     const reloadOnSwUpdate = ver => {
       if (swReloaded) return;
-      const tag = String(ver || 'v3.4.38');
+      const tag = String(ver || 'v3.4.39');
       try {
         if (sessionStorage.getItem('qm_sw_reloaded') === tag) return;
         sessionStorage.setItem('qm_sw_reloaded', tag);
@@ -153,7 +153,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       location.reload();
     };
     navigator.serviceWorker.addEventListener?.('controllerchange', () => {
-      if (hadController) reloadOnSwUpdate('v3.4.38');
+      if (hadController) reloadOnSwUpdate('v3.4.39');
     });
     navigator.serviceWorker.addEventListener?.('message', ev => {
       if (ev.data?.type === 'QUIZMASTER_SW_UPDATED') reloadOnSwUpdate(ev.data.version);
@@ -1858,6 +1858,17 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (V?.formatAnswerPreview) return V.formatAnswerPreview(q, v).replace(/ -> /g, ' → ');
     return JSON.stringify(v);
   }
+  // Ảnh minh họa của câu hỏi (dùng chung cho thẻ Kho và chi tiết Lịch sử lượt): bấm để phóng to, có nút đảo màu ở chế độ tối.
+  function questionImagesHtml(q) {
+    const images = [...new Set([...(q?.images || []), q?.imageUrl].filter(Boolean))].map(safeUrl).filter(Boolean);
+    return images.map(src => `
+      <div class="kho-img-frame">
+        <img class="bank-question-image qm-img-smart-invert" src="${escapeHtml(src)}" data-orig-src="${escapeHtml(src)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" style="cursor:zoom-in;" title="Bấm để phóng to và bật thước đo bit" alt="Hình minh họa của câu hỏi">
+        <button type="button" class="kho-img-invert-btn" data-toggle-invert title="Bật hoặc tắt đảo màu ảnh trong chế độ tối">Đảo màu ảnh</button>
+        <span class="kho-img-zoom-badge">Phóng to + Lưới bit</span>
+      </div>
+    `).join('');
+  }
   // Câu nối cột / sắp xếp hiển thị thành danh sách (mỗi cặp một dòng, mỗi bước một số thứ tự) thay vì một dòng dài.
   const histFold = s => String(s ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
   function histPairRows(q, v, sig) {
@@ -1923,6 +1934,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     // Bấm chuột giữa để đóng tab như trình duyệt.
     $('hist-tabs')?.addEventListener('auxclick', e => { const t = e.target.closest('[data-tab]'); if (e.button === 1 && t && t.dataset.tab !== 'list') { e.preventDefault(); histCloseTab(t.dataset.tab); } });
     $('hist-body')?.addEventListener('click', e => {
+      const inv = e.target.closest('[data-toggle-invert]');
+      if (inv) {
+        const imgEl = inv.closest('.kho-img-frame')?.querySelector('.qm-img-smart-invert');
+        if (imgEl) inv.textContent = imgEl.classList.toggle('is-no-invert') ? 'Ảnh gốc' : 'Đảo màu ảnh';
+        return;
+      }
+      const qImg = e.target.closest('.bank-question-image');
+      if (qImg) { openImageLightbox(qImg, histQuestionMap().get(qImg.closest('[data-key]')?.dataset.key) || null); return; }
       const pg = e.target.closest('[data-hist-page]');
       if (pg && !pg.disabled) { histUi.page = Number(pg.dataset.histPage) || 1; renderHistoryView(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
       const open = e.target.closest('[data-open-attempt]');
@@ -2019,9 +2038,9 @@ document.addEventListener("DOMContentLoaded", async () => {
       const kho = q ? khoAnswer(q) : null;
       const subRef = histCompareRef(q, it.value, it.sig);
       const sameAsKho = kho?.value && V?.canonicalAnswer && V.canonicalAnswer(q, kho.value) === (it.sig || V.canonicalAnswer(q, it.value));
-      return `<article class="bank-card kho-card qm-hist-item">
+      return `<article class="bank-card kho-card qm-hist-item" data-key="${escapeHtml(it.key)}">
         <header class="kho-card-head"><span class="kho-num kho-index-stamp">${String(i + 1).padStart(2, '0')}</span><span class="q-type-badge kho-badge">${typeLabels[type] || escapeHtml(it.type || '')}</span><span class="qm-hist-status ${st.cls}">${st.label}</span></header>
-        <h3 class="bank-card-q kho-q-text">${q ? escapeHtml(q.question || '') : `<em>Câu không còn trong Kho (${escapeHtml(it.key)})</em>`}</h3>
+        <h3 class="bank-card-q kho-q-text">${q ? escapeHtml(q.question || '') : `<em>Câu không còn trong Kho (${escapeHtml(it.key)})</em>`}</h3>${questionImagesHtml(q)}
         <div class="qm-hist-answer"><span class="qm-hist-label">Đã nộp:</span> ${histAnswerHtml(q, it, null)}</div>
         ${kho?.value ? `<div class="qm-hist-answer is-kho"><span class="qm-hist-label">Kho hiện tại${kho.locked ? ' (đã chốt)' : ''}:</span> ${sameAsKho ? '<em>giống đáp án đã nộp</em>' : histAnswerHtml(q, { value: kho.value }, subRef)}</div>` : ''}
       </article>`;
@@ -4044,7 +4063,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     const state = khoState(q);
     const provenWrong = !inDeleted && isProvenWrong(q);
     const disputed = !inDeleted && isDisputed(q);
-    const images = [...new Set([...(q.images || []), q.imageUrl].filter(Boolean))].map(safeUrl).filter(Boolean);
     const key = Q.keyOf(q);
     const qType = Q.typeOf(q);
     const tpName = topicName(q);
@@ -4067,13 +4085,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const pillText = inDeleted ? 'Đã xóa' : (provenWrong ? 'CÂU SAI' : disputed ? 'Cần kiểm tra' : state === 'locked' ? 'ĐÃ CHỐT' : stateLabel[state]);
     const cardIdxStamp = String(cardIdxNum).padStart(2, '0');
     const hasInlineEditor = !inDeleted && AI && AI.answerable(q);
-    const imgHtml = images.map(src => `
-      <div class="kho-img-frame">
-        <img class="bank-question-image qm-img-smart-invert" src="${escapeHtml(src)}" data-orig-src="${escapeHtml(src)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" style="cursor:zoom-in;" title="Bấm để phóng to và bật thước đo bit" alt="Hình minh họa của câu hỏi">
-        <button type="button" class="kho-img-invert-btn" data-toggle-invert title="Bật hoặc tắt đảo màu ảnh trong chế độ tối">Đảo màu ảnh</button>
-        <span class="kho-img-zoom-badge">Phóng to + Lưới bit</span>
-      </div>
-    `).join('');
+    const imgHtml = questionImagesHtml(q);
     renderedRaw.set(key, q);
     return `<article class="bank-card bank-record kho-card state-${inDeleted ? 'deleted' : state}${cardMod}" data-type="${escapeHtml(qType)}" data-key="${escapeHtml(key)}">
       <header class="kho-card-head"><label class="kho-pick" title="Chọn câu này"><input type="checkbox" data-select ${selected.has(key) ? 'checked' : ''} aria-label="Chọn câu ${cardIdxNum}"><span class="kho-num kho-index-stamp ${typeCls}">${cardIdxStamp}</span></label><span class="q-type-badge kho-badge ${typeCls}">${typeLabels[qType] || escapeHtml(q.type)}</span><span class="kho-topic kho-topic-tag ${topicCls}"><span class="qm-topic-dot ${topicCls}" aria-hidden="true"></span>${escapeHtml(tpName)}</span>${pinBadge}${wrongBadge}${driftBadge}${famBadge}${tagsHtml}<span class="kho-state kho-state-${inDeleted ? 'deleted' : state}${pillMod}">${pillText}</span></header>
@@ -6920,7 +6932,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       { category: 'Công cụ', title: 'Xem Thống kê độ phủ, 417-Tile & Kế hoạch thi', subtitle: 'Độ phủ chủ đề, đồng thuận AI, bản đồ 417 câu', run: () => openAnalyticsDashboard() },
       { category: 'Công cụ', title: 'Kiểm tra sức khỏe & Sao lưu 5 mốc (SHA-256)', subtitle: 'Supabase, Telemetry, bộ nhớ ảnh, khôi phục nhanh', run: () => openHealthBackupModal() },
       { category: 'Công cụ', title: 'Mở Hướng dẫn nhanh 4 bước (Onboarding)', run: () => UI?.openOnboardingModal?.() },
-      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.38', run: () => UI?.openChangelogModal?.('3.4.38') },
+      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.39', run: () => UI?.openChangelogModal?.('3.4.39') },
       { category: 'Công cụ', title: 'Thu gọn / mở rộng thanh bộ lọc bên trái', shortcut: '[', run: () => UI?.display?.toggleSidebar?.() },
       { category: 'Công cụ', title: 'Đổi giao diện Sáng / Tối / Giấy ấm', subtitle: `Hiện tại: ${UI?.theme?.label?.() || 'Sáng'}`, run: () => UI?.theme?.cycle?.() },
       { category: 'Công cụ', title: 'Đổi mật độ thẻ: Thoáng / Gọn', subtitle: `Hiện tại: ${UI?.display?.get?.().density === 'compact' ? 'Gọn' : 'Thoáng'}`, run: () => UI?.display?.setDensity?.(UI.display.get().density === 'compact' ? 'comfortable' : 'compact') },
@@ -7179,15 +7191,15 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById('btn-header-projector')?.addEventListener('click', () => { closeTools(); openProjectorForKho(); });
     document.getElementById('btn-header-shortcuts')?.addEventListener('click', () => { closeTools(); UI.openShortcutsModal(); });
     document.getElementById('btn-header-onboarding')?.addEventListener('click', () => { closeTools(); UI.openOnboardingModal?.(); });
-    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.38'); });
+    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.39'); });
     // Huy hiệu phiên bản: extension đọc từ manifest (bản đang thật sự chạy), web dùng bản dựng.
     const verBtn = document.getElementById('app-version');
     if (verBtn) {
-      let ver = '3.4.38';
+      let ver = '3.4.39';
       try { if (extStore) ver = chrome.runtime.getManifest().version || ver; } catch {}
       verBtn.textContent = `v${ver}`;
       verBtn.title = `QuizMaster ${ver} (${extStore ? 'Extension' : 'Web'}). Bấm để xem Có gì mới.`;
-      verBtn.addEventListener('click', () => UI.openChangelogModal?.('3.4.38'));
+      verBtn.addEventListener('click', () => UI.openChangelogModal?.('3.4.39'));
     }
     document.getElementById('kho-focus-triage')?.addEventListener('click', () => openFocusTriage(0));
     document.getElementById('kho-add-question')?.addEventListener('click', () => openManualQuestionModal(null));
@@ -7607,14 +7619,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     window.addEventListener('hashchange', () => { handleHashDeepLink().catch(() => {}); });
     handleHashDeepLink().catch(() => {});
 
-    // 5. One-time What's New (v3.4.38) check
+    // 5. One-time What's New (v3.4.39) check
     try {
       const seen = localStorage.getItem('qm_changelog_seen');
-      if (seen && seen !== '3.4.38' && UI?.openChangelogModal) {
+      if (seen && seen !== '3.4.39' && UI?.openChangelogModal) {
         // Show only for upgrading users who already used an earlier version
-        UI.openChangelogModal('3.4.38');
+        UI.openChangelogModal('3.4.39');
       } else if (!seen) {
-        localStorage.setItem('qm_changelog_seen', '3.4.38');
+        localStorage.setItem('qm_changelog_seen', '3.4.39');
       }
     } catch {}
     initRunnerMonitorUI();
@@ -7678,7 +7690,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             ok: false,
             staleSw: isStale,
             error: isStale
-              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.38). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
+              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.39). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
               : msg
           };
         });
@@ -7995,7 +8007,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       } else if (connected) {
         connPill.className = 'qm-runner-conn-pill is-connected';
         connPill.textContent = extStore
-          ? (runnerSwVerified ? 'Extension v3.4.38 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
+          ? (runnerSwVerified ? 'Extension v3.4.39 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
           : `Vercel ↔ Extension${runnerBridgeVersion ? ' v' + runnerBridgeVersion : ''} · Tự động đầy đủ`;
       } else {
         connPill.className = 'qm-runner-conn-pill is-connected';
