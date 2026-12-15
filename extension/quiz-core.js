@@ -359,6 +359,18 @@
     const drop = new Set();
     for (const legacy of records) {
       const tk = textKey(legacy);
+      // Bản không có nguồn (sourceUrl) nhưng cùng questionId và cùng nội dung với bản đã có nguồn -> cùng một câu (vd nhập JSON hoặc máy cũ đẩy khóa "id:N"): gộp, không đếm đôi.
+      if (legacy.questionId && !sourceHost(legacy)) {
+        const twins = (withId.get(tk) || []).filter(c => c !== legacy && sourceHost(c) && String(c.questionId) === String(legacy.questionId));
+        // Chỉ gộp vào bản của trang thật (nguồn chính); nguồn chưa rõ so với trang test vẫn giữ riêng để không trộn lẫn hai trang.
+        const twin = twins.find(c => sourceHost(c) === 'learning2ne1.com') || null;
+        if (twin) {
+          copyMissingStructure(twin, legacy);
+          (twin.mergedKeys = twin.mergedKeys || []).push(keyOf(legacy));
+          drop.add(legacy);
+          continue;
+        }
+      }
       if (!legacy.questionId) {
         const candidates = withId.get(tk);
         const target = pickUniqueTarget(legacy, candidates);

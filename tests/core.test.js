@@ -117,6 +117,19 @@ test('a legacy result-page record merges into the scanned question with the same
   assert.equal(Q.splitBanks(Q.bankFrom({}, [legacy]), Q.rawBankFrom({}, [scanned, twin])).all.length, 3);
 });
 
+test('a record without sourceUrl but with the same questionId and text merges into the sourced one instead of doubling the count', () => {
+  const Q = require('../extension/quiz-core.js');
+  const SRC = 'https://learning2ne1.com/view/luyentap.php?id_khoa_hoc=8&id_learning_bit_khoa_hoc=31';
+  const sourced = { type: 'multiplechoice', questionId: '1543', question: 'Hình ảnh này là một ____ animation', options: ['Drawing', 'Painting'], selectionMode: 'single', sourceUrl: SRC };
+  const noSource = { type: 'multiplechoice', questionId: '1543', question: 'Hình ảnh này là một ____ animation', options: ['Drawing', 'Painting'], selectionMode: 'single' };
+  const { all } = Q.splitBanks({}, Q.rawBankFrom({}, [sourced, noSource]));
+  assert.equal(all.length, 1);
+  assert.deepEqual(all[0].mergedKeys, ['id:1543']);
+  // cùng questionId nhưng khác nội dung: là hai câu khác nhau, giữ riêng
+  const other = { ...noSource, question: 'Câu hoàn toàn khác về nội dung' };
+  assert.equal(Q.splitBanks({}, Q.rawBankFrom({}, [sourced, other])).all.length, 2);
+});
+
 test('cleanTopic collapses concatenated duplicates and splitBanks heals incomplete records across sites/answers/sequences', () => {
   const Q = require('../extension/quiz-core.js');
   assert.equal(Q.cleanTopic('Tổng quanTổng quan'), 'Tổng quan');
