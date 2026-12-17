@@ -27,6 +27,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   // Ctrl+F chỉ tìm và tô sáng, không lọc danh sách: giữ nguyên phân trang và các câu khác.
   let finderQuery = '';
   let finderHitKeys = [];
+  let finderHitQs = [];
   function draftSemanticSig(d) {
     if (!d || d.deleted) return 'EMPTY';
     return JSON.stringify({
@@ -147,7 +148,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     let swReloaded = false;
     const reloadOnSwUpdate = ver => {
       if (swReloaded) return;
-      const tag = String(ver || 'v3.4.43');
+      const tag = String(ver || 'v3.4.44');
       try {
         if (sessionStorage.getItem('qm_sw_reloaded') === tag) return;
         sessionStorage.setItem('qm_sw_reloaded', tag);
@@ -156,7 +157,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       location.reload();
     };
     navigator.serviceWorker.addEventListener?.('controllerchange', () => {
-      if (hadController) reloadOnSwUpdate('v3.4.43');
+      if (hadController) reloadOnSwUpdate('v3.4.44');
     });
     navigator.serviceWorker.addEventListener?.('message', ev => {
       if (ev.data?.type === 'QUIZMASTER_SW_UPDATED') reloadOnSwUpdate(ev.data.version);
@@ -2430,7 +2431,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   function getFilteredBank(opts = {}) {
     const query = (opts.query !== undefined ? String(opts.query) : (document.getElementById('bank-search-box')?.value || '')).trim();
-    const scope = document.getElementById('bank-search-scope')?.value || 'all';
+    const scope = opts.scope || document.getElementById('bank-search-scope')?.value || 'all';
     const type = document.getElementById('bank-type-filter')?.value || 'ALL';
     const status = document.getElementById('bank-status-filter')?.value || 'all';
     const source = document.getElementById('bank-source-filter')?.value || 'all';
@@ -7028,7 +7029,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       { category: 'Công cụ', title: 'Xem Thống kê độ phủ, 417-Tile & Kế hoạch thi', subtitle: 'Độ phủ chủ đề, đồng thuận AI, bản đồ 417 câu', run: () => openAnalyticsDashboard() },
       { category: 'Công cụ', title: 'Kiểm tra sức khỏe & Sao lưu 5 mốc (SHA-256)', subtitle: 'Supabase, Telemetry, bộ nhớ ảnh, khôi phục nhanh', run: () => openHealthBackupModal() },
       { category: 'Công cụ', title: 'Mở Hướng dẫn nhanh 4 bước (Onboarding)', run: () => UI?.openOnboardingModal?.() },
-      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.43', run: () => UI?.openChangelogModal?.('3.4.43') },
+      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.44', run: () => UI?.openChangelogModal?.('3.4.44') },
       { category: 'Công cụ', title: 'Thu gọn / mở rộng thanh bộ lọc bên trái', shortcut: '[', run: () => UI?.display?.toggleSidebar?.() },
       { category: 'Công cụ', title: 'Đổi giao diện Sáng / Tối / Giấy ấm', subtitle: `Hiện tại: ${UI?.theme?.label?.() || 'Sáng'}`, run: () => UI?.theme?.cycle?.() },
       { category: 'Công cụ', title: 'Đổi mật độ thẻ: Thoáng / Gọn', subtitle: `Hiện tại: ${UI?.display?.get?.().density === 'compact' ? 'Gọn' : 'Thoáng'}`, run: () => UI?.display?.setDensity?.(UI.display.get().density === 'compact' ? 'comfortable' : 'compact') },
@@ -7287,15 +7288,15 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById('btn-header-projector')?.addEventListener('click', () => { closeTools(); openProjectorForKho(); });
     document.getElementById('btn-header-shortcuts')?.addEventListener('click', () => { closeTools(); UI.openShortcutsModal(); });
     document.getElementById('btn-header-onboarding')?.addEventListener('click', () => { closeTools(); UI.openOnboardingModal?.(); });
-    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.43'); });
+    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.44'); });
     // Huy hiệu phiên bản: extension đọc từ manifest (bản đang thật sự chạy), web dùng bản dựng.
     const verBtn = document.getElementById('app-version');
     if (verBtn) {
-      let ver = '3.4.43';
+      let ver = '3.4.44';
       try { if (extStore) ver = chrome.runtime.getManifest().version || ver; } catch {}
       verBtn.textContent = `v${ver}`;
       verBtn.title = `QuizMaster ${ver} (${extStore ? 'Extension' : 'Web'}). Bấm để xem Có gì mới.`;
-      verBtn.addEventListener('click', () => UI.openChangelogModal?.('3.4.43'));
+      verBtn.addEventListener('click', () => UI.openChangelogModal?.('3.4.44'));
     }
     document.getElementById('kho-focus-triage')?.addEventListener('click', () => openFocusTriage(0));
     document.getElementById('kho-add-question')?.addEventListener('click', () => openManualQuestionModal(null));
@@ -7439,15 +7440,47 @@ document.addEventListener("DOMContentLoaded", async () => {
       getQuery: () => finderQuery || document.getElementById('bank-search-box')?.value || '',
       getTotalBank: () => activeBank().length,
       getMatchCount: () => finderHitKeys.length,
-      onSearch: query => {
+      onSearch: (query, f = {}) => {
         finderQuery = String(query || '').trim();
+        finderHitQs = [];
         if (finderQuery) {
           const all = finderOrder('');
-          const hit = new Set(getFilteredBank({ query: finderQuery }).map(q => Q.keyOf(q)));
-          finderHitKeys = all.filter(k => hit.has(k));
+          const pos = new Map(all.map((k, i) => [k, i]));
+          const hit = new Map(getFilteredBank({ query: finderQuery, scope: f.scope || 'all' }).map(q => [Q.keyOf(q), q]));
+          finderHitKeys = all.filter(k => {
+            const q = hit.get(k);
+            if (!q) return false;
+            if (f.type && f.type !== 'all' && Q.typeOf(q) !== f.type) return false;
+            if (f.state && f.state !== 'all' && khoState(q) !== f.state) return false;
+            return true;
+          });
+          finderHitQs = finderHitKeys.map(k => ({ q: hit.get(k), page: Math.floor(pos.get(k) / (bankPageSize || 20)) + 1 }));
         } else finderHitKeys = [];
         renderBankExplorer({ animate: false });
         return finderHitKeys.length;
+      },
+      // Đoạn trích quanh chỗ khớp đầu tiên (đề, lựa chọn, bước, cột, đáp án) để xem trước mà không cần mở trang.
+      getHitInfo: idx => {
+        const rec = finderHitQs[idx];
+        if (!rec) return null;
+        const q = rec.q, terms = extractHighlightTerms(finderQuery);
+        const fold = s => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+        const d = khoAnswer(q);
+        const sources = [q.question, ...(q.options || []), ...(q.sequenceItems || q.steps || []), ...((q.matchData?.colA || []).map(x => x.text)), ...((q.matchData?.colB || []).map(x => x.text)), q.answer, d?.value && UI?.formatAnswerValue ? UI.formatAnswerValue(q, d.value) : ''].map(x => (typeof x === 'object' ? x?.text : x)).filter(Boolean).map(String);
+        const want = fold(terms[0] || finderQuery);
+        const src = sources.find(s => fold(s).includes(want)) || q.question || '';
+        const at = Math.max(0, fold(src).indexOf(want));
+        const from = Math.max(0, at - 28), to = Math.min(src.length, at + 90);
+        const snippet = `${from > 0 ? '...' : ''}${src.slice(from, to)}${to < src.length ? '...' : ''}`;
+        const st = khoState(q);
+        return {
+          id: q.questionId ? `#${q.questionId}` : '',
+          type: typeLabels[Q.typeOf(q)] || '',
+          state: st,
+          stateLabel: { none: 'Chưa có', draft: 'Tạm', locked: 'Đã chốt' }[st] || '',
+          page: rec.page,
+          snippetHtml: formatQuestionStemHtml(snippet, terms)
+        };
       },
       onNavigate: (matchIdx, navOpts = {}) => {
         const gridEl = document.getElementById('bank-items-grid');
@@ -7720,14 +7753,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     window.addEventListener('hashchange', () => { handleHashDeepLink().catch(() => {}); });
     handleHashDeepLink().catch(() => {});
 
-    // 5. One-time What's New (v3.4.43) check
+    // 5. One-time What's New (v3.4.44) check
     try {
       const seen = localStorage.getItem('qm_changelog_seen');
-      if (seen && seen !== '3.4.43' && UI?.openChangelogModal) {
+      if (seen && seen !== '3.4.44' && UI?.openChangelogModal) {
         // Show only for upgrading users who already used an earlier version
-        UI.openChangelogModal('3.4.43');
+        UI.openChangelogModal('3.4.44');
       } else if (!seen) {
-        localStorage.setItem('qm_changelog_seen', '3.4.43');
+        localStorage.setItem('qm_changelog_seen', '3.4.44');
       }
     } catch {}
     initMotionLayer();
@@ -7792,7 +7825,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             ok: false,
             staleSw: isStale,
             error: isStale
-              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.43). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
+              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.44). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
               : msg
           };
         });
@@ -8109,7 +8142,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       } else if (connected) {
         connPill.className = 'qm-runner-conn-pill is-connected';
         connPill.textContent = extStore
-          ? (runnerSwVerified ? 'Extension v3.4.43 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
+          ? (runnerSwVerified ? 'Extension v3.4.44 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
           : `Vercel ↔ Extension${runnerBridgeVersion ? ' v' + runnerBridgeVersion : ''} · Tự động đầy đủ`;
       } else {
         connPill.className = 'qm-runner-conn-pill is-connected';

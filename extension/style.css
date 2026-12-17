@@ -10517,3 +10517,120 @@ details[open] > .qm-header-menu-panel, details[open] > .kho-more-list { animatio
 [data-motion="lite"] .qm-count-bump, [data-motion="off"] .qm-count-bump { animation: none; }
 [data-motion="off"] .btn, [data-motion="off"] .mode-btn, [data-motion="off"] .kho-item, [data-motion="off"] .qm-exam-part { transition: none; }
 [data-motion="off"] .kho .kho-card:hover { transform: none; }
+
+/* ==========================================================================
+   THEME v3.4.44 "Indigo": màu, bo góc, bố cục thẻ
+   Chỉ ghi đè token và vài quy tắc bố cục; giữ nguyên chủ đề tối và nâu giấy.
+   ========================================================================== */
+:root {
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 14px;
+  --radius-outer: 18px;
+  --radius-mid: 12px;
+  --radius-inner: 7px;
+}
+:root:not([data-theme="dark"]):not([data-theme="sepia"]) {
+  --bg-main: #F4F5FB;
+  --bg-rail: #F9FAFE;
+  --bg-subtle: #EDEFF8;
+  --bg-card-hover: #FAFBFF;
+  --border-color: #E4E7F3;
+  --border-strong: #CED3E8;
+  --header-border: #E4E7F3;
+  --ink-cta: #1E1B4B;
+  --ink-cta-hover: #312E81;
+  --primary: #4F46E5;
+  --primary-hover: #4338CA;
+  --primary-soft: #EEF0FF;
+  --primary-border: #C3C8FA;
+  --qm-wave-accent: #4F46E5;
+  --shadow-xs: 0 1px 2px rgba(30, 27, 75, 0.05);
+  --shadow-sm: 0 1px 3px rgba(30, 27, 75, 0.07), 0 1px 2px rgba(30, 27, 75, 0.04);
+  --shadow-md: 0 8px 24px rgba(30, 27, 75, 0.09), 0 2px 6px rgba(30, 27, 75, 0.05);
+  --shadow-card: 0 1px 2px rgba(30, 27, 75, 0.05), 0 4px 14px rgba(30, 27, 75, 0.04);
+  --shadow-elevated: 0 10px 28px rgba(30, 27, 75, 0.11), 0 2px 6px rgba(30, 27, 75, 0.05);
+  --shadow-modal: 0 24px 56px rgba(30, 27, 75, 0.2), 0 6px 16px rgba(30, 27, 75, 0.08);
+}
+[data-theme="dark"] {
+  --bg-main: #0A0B14;
+  --bg-rail: #0E1020;
+  --bg-card: #12142A;
+  --bg-subtle: #1B1E3A;
+  --bg-card-hover: #181B35;
+  --border-color: #23264A;
+  --border-strong: #353A6E;
+  --header-bg: #0E1020;
+  --header-glass: #0E1020;
+  --header-border: #23264A;
+  --ink-cta: #E0E7FF;
+  --ink-cta-hover: #C7D2FE;
+  --ink-cta-text: #0A0B14;
+  --primary: #6D75F5;
+  --primary-hover: #8B92F8;
+  --primary-soft: rgba(109, 117, 245, 0.18);
+  --primary-border: rgba(139, 146, 248, 0.4);
+  --qm-wave-accent: #8B92F8;
+}
+
+/* Nền trang có một quầng màu rất nhẹ phía trên để bớt phẳng */
+body { background-image: radial-gradient(1100px 380px at 50% -140px, color-mix(in srgb, var(--primary) 8%, transparent), transparent); background-repeat: no-repeat; }
+
+/* Thanh chế độ và chip dạng viên thuốc */
+.mode-switch, .mode-btn, .qm-pill-ind { border-radius: 999px; }
+.kho-state, .q-type-badge, .kho-topic-tag, .qm-wrong-badge { border-radius: 999px; }
+
+/* Ô nhập: viền sáng theo màu chính khi focus */
+.search-input:focus, .filter-select:focus, .qm-find-input:focus { border-color: var(--primary); box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 16%, transparent); }
+
+/* Thẻ câu hỏi: đề lớn và dễ đọc, lựa chọn thành ô riêng, chân thẻ tách hai nhóm */
+.kho .kho-card { padding: 20px 24px 14px; border-radius: var(--radius-outer); }
+.kho .kho-card-head { gap: 8px; margin-bottom: 14px; }
+.kho .kho-q-text { font-size: 17px; line-height: 1.55; font-weight: 650; letter-spacing: -0.012em; max-width: 80ch; text-wrap: pretty; }
+.kho .raw-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 10px; }
+.kho .raw-options label { display: flex; align-items: center; gap: 12px; padding: 11px 14px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); transition: border-color 0.16s var(--qm-out), background-color 0.16s var(--qm-out), transform 0.16s var(--qm-out); }
+.kho .raw-options label:hover { border-color: var(--primary-border); background: var(--bg-card-hover); }
+.kho .raw-options label.is-picked { border-color: var(--success-border); background: var(--success-soft); }
+.kho .kho-opt-key { display: inline-grid; place-items: center; flex: 0 0 auto; width: 26px; height: 26px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--bg-subtle); color: var(--text-muted); }
+.kho .is-picked .kho-opt-key { background: var(--success); color: #FFFFFF; }
+.kho .kho-opt-text { min-width: 0; overflow-wrap: anywhere; }
+.kho .kho-opt-picked-tag { margin-left: auto; border-radius: 999px; }
+.kho .kho-card-footer-unified { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border-color); }
+.kho .kho-footer-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; font-size: 12px; color: var(--text-dim); }
+.kho .kho-footer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
+.kho .kho-btn-ghost-ref { background: transparent; border-color: transparent; color: var(--text-muted); box-shadow: none; }
+.kho .kho-btn-ghost-ref:hover { background: var(--bg-subtle); color: var(--text-main); }
+.kho .kho-card:not(.is-locked) .kho-footer-actions [data-lock] { background: var(--primary); border-color: var(--primary); color: #FFFFFF; }
+.kho .kho-card:not(.is-locked) .kho-footer-actions [data-lock]:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
+
+/* ==========================================================================
+   Ctrl+F v3.4.44: thanh tìm có bộ lọc, danh sách kết quả và đoạn trích
+   ========================================================================== */
+.qm-find-bar { flex-direction: column; align-items: stretch; gap: 8px; padding: 8px 10px 10px 12px; width: min(560px, calc(100vw - 24px)); border-radius: var(--radius-outer); box-shadow: var(--shadow-elevated); }
+.qm-find-bar:focus-within { box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 16%, transparent), var(--shadow-elevated); }
+.qm-find-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.qm-find-row .qm-find-input { flex: 1 1 auto; min-width: 0; }
+.qm-find-filters { display: flex; flex-wrap: wrap; gap: 6px 12px; padding-top: 2px; }
+.qm-find-group { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.qm-find-chip { height: 26px; padding: 0 10px; font: inherit; font-size: 12px; font-weight: 600; color: var(--text-muted); background: var(--bg-subtle); border: 1px solid transparent; border-radius: 999px; cursor: pointer; transition: background-color 0.16s var(--qm-out), color 0.16s var(--qm-out), border-color 0.16s var(--qm-out), transform 0.12s var(--qm-out); }
+.qm-find-chip:hover { color: var(--text-main); border-color: var(--border-strong); }
+.qm-find-chip:active { transform: scale(0.95); }
+.qm-find-chip.is-on { color: var(--primary); background: var(--primary-soft); border-color: var(--primary-border); }
+.qm-find-chip:focus-visible, .qm-find-hit:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.qm-find-results { display: grid; gap: 4px; max-height: min(46vh, 360px); overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--border-color); padding-top: 8px; }
+.qm-find-hint, .qm-find-more { margin: 0; padding: 6px 4px; font-size: 12px; color: var(--text-dim); }
+.qm-find-hit { display: grid; gap: 4px; width: 100%; text-align: left; padding: 8px 10px; font: inherit; color: var(--text-main); background: transparent; border: 1px solid transparent; border-radius: var(--radius-md); cursor: pointer; min-width: 0; }
+.qm-find-hit:hover { background: var(--bg-subtle); }
+.qm-find-hit.is-active { background: var(--primary-soft); border-color: var(--primary-border); }
+.qm-find-hit-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 11px; color: var(--text-dim); }
+.qm-find-hit-id { font-weight: 700; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.qm-find-hit-type { padding: 1px 7px; border-radius: 999px; background: var(--bg-subtle); }
+.qm-find-hit-state { padding: 1px 7px; border-radius: 999px; font-weight: 600; }
+.qm-find-hit-state.is-locked { color: var(--success); background: var(--success-soft); }
+.qm-find-hit-state.is-draft { color: var(--warning); background: var(--warning-soft); }
+.qm-find-hit-state.is-none { color: var(--text-dim); background: var(--bg-subtle); }
+.qm-find-hit-page { margin-left: auto; }
+.qm-find-hit-snippet { font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+@media (max-width: 640px) {
+  .qm-find-bar { top: 8px; right: 8px; left: 8px; width: auto; }
+}

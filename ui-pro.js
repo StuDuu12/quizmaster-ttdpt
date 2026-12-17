@@ -1624,6 +1624,8 @@
     let totalMatches = 0;
     let currentQuery = '';
     let ownedQuery = false;
+    let fScope = 'all', fType = 'all', fState = 'all';
+    let resultsEl = null;
 
     const getSelectedPageText = () => {
       try {
@@ -1656,7 +1658,7 @@
     function runSearch(queryText, { navigateFirst = true } = {}) {
       currentQuery = String(queryText ?? '');
       ownedQuery = true;
-      totalMatches = typeof opts.onSearch === 'function' ? Number(opts.onSearch(currentQuery) || 0) : 0;
+      totalMatches = typeof opts.onSearch === 'function' ? Number(opts.onSearch(currentQuery, { scope: fScope, type: fType, state: fState }) || 0) : 0;
       activeIdx = 0;
       updateCounter();
       if (navigateFirst && currentQuery.trim() && totalMatches > 0) {
@@ -1664,6 +1666,25 @@
       } else {
         opts.onNavigate?.(-1, { scroll: false });
       }
+      renderResults();
+    }
+
+    // Danh sách kết quả nhanh: đoạn trích có tô sáng, loại câu, trạng thái và trang; bấm hoặc dùng phím mũi tên để nhảy tới câu.
+    function renderResults() {
+      if (!resultsEl) return;
+      if (!currentQuery.trim()) { resultsEl.innerHTML = '<p class="qm-find-hint">Gõ để tìm trong đề, lựa chọn và đáp án. Dùng mũi tên lên xuống để chọn, Enter để nhảy tới câu.</p>'; return; }
+      if (totalMatches <= 0) { resultsEl.innerHTML = '<p class="qm-find-hint">Không có câu nào khớp. Thử bỏ bớt bộ lọc hoặc đổi từ khóa.</p>'; return; }
+      const size = 7;
+      const start = Math.max(0, Math.min(activeIdx - 3, totalMatches - size));
+      let html = '';
+      for (let i = start; i < Math.min(totalMatches, start + size); i++) {
+        const h = typeof opts.getHitInfo === 'function' ? opts.getHitInfo(i) : null;
+        if (!h) continue;
+        html += `<button type="button" class="qm-find-hit${i === activeIdx ? ' is-active' : ''}" data-find-hit="${i}" role="option" aria-selected="${i === activeIdx}"><span class="qm-find-hit-meta"><span class="qm-find-hit-id">${escapeHtml(h.id || '')}</span><span class="qm-find-hit-type">${escapeHtml(h.type || '')}</span><span class="qm-find-hit-state is-${escapeHtml(h.state || 'none')}">${escapeHtml(h.stateLabel || '')}</span><span class="qm-find-hit-page">Trang ${escapeHtml(String(h.page || 1))}</span></span><span class="qm-find-hit-snippet">${h.snippetHtml || ''}</span></button>`;
+      }
+      resultsEl.innerHTML = html + (totalMatches > size ? `<p class="qm-find-more">Hiển thị 7 quanh kết quả đang chọn, tổng ${totalMatches} câu khớp.</p>` : '');
+      const act = resultsEl.querySelector?.('.qm-find-hit.is-active');
+      if (act?.scrollIntoView) act.scrollIntoView({ block: 'nearest' });
     }
 
     function step(delta) {
@@ -1671,6 +1692,7 @@
       activeIdx = (activeIdx + delta + totalMatches) % totalMatches;
       updateCounter();
       opts.onNavigate?.(activeIdx, { scroll: true });
+      renderResults();
     }
 
     function close(closeOpts = {}) {
@@ -1682,6 +1704,7 @@
       countEl = null;
       prevBtn = null;
       nextBtn = null;
+      resultsEl = null;
       activeIdx = 0;
       totalMatches = 0;
       currentQuery = '';
@@ -1710,16 +1733,26 @@
       barEl.setAttribute('aria-label', 'Tìm nhanh trong Kho câu hỏi (Ctrl+F)');
 
       const bankTotal = typeof opts.getTotalBank === 'function' ? Number(opts.getTotalBank() || 0) : 0;
+      const chip = (attr, val, label, on) => `<button type="button" class="qm-find-chip${on ? ' is-on' : ''}" ${attr}="${val}" aria-pressed="${on ? 'true' : 'false'}">${label}</button>`;
       barEl.innerHTML = `
-        <span class="qm-find-icon" aria-hidden="true">${icon('search', 15)}</span>
-        <input type="search" id="qm-find-input" class="qm-find-input" placeholder="Tìm trong ${bankTotal} câu (không dấu, #ID)..." autocomplete="off" spellcheck="false" aria-label="Tìm câu hỏi trong Kho">
-        <span class="qm-find-count qm-mono" id="qm-find-count" aria-live="polite">${bankTotal} câu</span>
-        <span class="qm-find-sep" aria-hidden="true"></span>
-        <button type="button" class="qm-find-btn" data-find-prev title="Kết quả trước (Shift+Enter)" aria-label="Kết quả trước">↑</button>
-        <button type="button" class="qm-find-btn" data-find-next title="Kết quả kế tiếp (Enter)" aria-label="Kết quả kế tiếp">↓</button>
-        <button type="button" class="qm-find-btn is-close" data-find-close title="Đóng thanh tìm (Esc)" aria-label="Đóng thanh tìm kiếm">×</button>
+        <div class="qm-find-row">
+          <span class="qm-find-icon" aria-hidden="true">${icon('search', 15)}</span>
+          <input type="search" id="qm-find-input" class="qm-find-input" placeholder="Tìm trong ${bankTotal} câu (không dấu, #ID)..." autocomplete="off" spellcheck="false" aria-label="Tìm câu hỏi trong Kho">
+          <span class="qm-find-count qm-mono" id="qm-find-count" aria-live="polite">${bankTotal} câu</span>
+          <span class="qm-find-sep" aria-hidden="true"></span>
+          <button type="button" class="qm-find-btn" data-find-prev title="Kết quả trước (Shift+Enter)" aria-label="Kết quả trước">↑</button>
+          <button type="button" class="qm-find-btn" data-find-next title="Kết quả kế tiếp (Enter)" aria-label="Kết quả kế tiếp">↓</button>
+          <button type="button" class="qm-find-btn is-close" data-find-close title="Đóng thanh tìm (Esc)" aria-label="Đóng thanh tìm kiếm">×</button>
+        </div>
+        <div class="qm-find-filters" data-find-filters>
+          <span class="qm-find-group" role="group" aria-label="Tìm trong">${chip('data-find-scope', 'all', 'Đề và đáp án', true)}${chip('data-find-scope', 'question', 'Chỉ đề', false)}${chip('data-find-scope', 'answer', 'Chỉ đáp án', false)}</span>
+          <span class="qm-find-group" role="group" aria-label="Dạng câu">${chip('data-find-type', 'all', 'Mọi dạng', true)}${chip('data-find-type', 'multiplechoice', 'Trắc nghiệm', false)}${chip('data-find-type', 'match', 'Nối cột', false)}${chip('data-find-type', 'sequences', 'Sắp xếp', false)}${chip('data-find-type', 'fill', 'Điền từ', false)}</span>
+          <span class="qm-find-group" role="group" aria-label="Trạng thái">${chip('data-find-state', 'all', 'Mọi trạng thái', true)}${chip('data-find-state', 'locked', 'Đã chốt', false)}${chip('data-find-state', 'draft', 'Đáp án tạm', false)}${chip('data-find-state', 'none', 'Chưa có', false)}</span>
+        </div>
+        <div class="qm-find-results" data-find-results role="listbox" aria-label="Kết quả tìm kiếm"></div>
       `;
 
+      resultsEl = barEl.querySelector('[data-find-results]');
       inputEl = barEl.querySelector('#qm-find-input');
       countEl = barEl.querySelector('#qm-find-count');
       prevBtn = barEl.querySelector('[data-find-prev]');
@@ -1737,6 +1770,12 @@
         } else if (e.key === 'Enter') {
           e.preventDefault();
           step(1);
+        } else if (e.key === 'ArrowDown' && !e.altKey) {
+          e.preventDefault();
+          step(1);
+        } else if (e.key === 'ArrowUp' && !e.altKey) {
+          e.preventDefault();
+          step(-1);
         } else if (e.key === 'ArrowDown' && e.altKey) {
           e.preventDefault();
           step(1);
@@ -1749,6 +1788,23 @@
       barEl.addEventListener('click', e => {
         if (e.target.closest('[data-find-close]')) {
           close({ clearQuery: true });
+        } else if (e.target.closest('[data-find-hit]')) {
+          const idx = Number(e.target.closest('[data-find-hit]').dataset.findHit);
+          if (Number.isFinite(idx) && idx >= 0 && idx < totalMatches) {
+            activeIdx = idx;
+            updateCounter();
+            opts.onNavigate?.(idx, { scroll: true });
+            renderResults();
+          }
+        } else if (e.target.closest('[data-find-scope], [data-find-type], [data-find-state]')) {
+          const b = e.target.closest('[data-find-scope], [data-find-type], [data-find-state]');
+          if (b.dataset.findScope) fScope = b.dataset.findScope;
+          else if (b.dataset.findType) fType = b.dataset.findType;
+          else if (b.dataset.findState) fState = b.dataset.findState;
+          const group = b.parentElement;
+          (group?.querySelectorAll?.('.qm-find-chip') || []).forEach(c => { const on = c === b; c.classList.toggle('is-on', on); c.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+          runSearch(inputEl?.value || currentQuery, { navigateFirst: true });
+          inputEl?.focus();
         } else if (e.target.closest('[data-find-prev]')) {
           step(-1);
           inputEl?.focus();
@@ -1766,6 +1822,7 @@
         currentQuery = '';
         totalMatches = 0;
         updateCounter();
+        renderResults();
       }
       inputEl.focus();
       if (startVal) inputEl.select?.();
@@ -6421,6 +6478,9 @@
 
   /* --- In-App What's New Changelog Modal --- */
   const CHANGELOG_ENTRIES = {
+    '3.4.44': [
+      { group: 'Giao dien Indigo moi va Ctrl+F nang cap', items: ['Doi mau chu dao sang Indigo, nen xanh tim nhat, vien va bong do mem hon; chu de toi chuyen sang Midnight Indigo; bo goc lon hon (the 18px, o nhap 12px, chip dang vien thuoc)', 'The cau hoi: de lon dam de doc, lua chon thanh o rieng co ky hieu so tron, chan the tach thong tin va hanh dong, nut Chot dap an noi bat', 'Ctrl+F co bo loc ngay tren thanh: tim trong de hoac dap an, loc theo dang cau va trang thai', 'Ctrl+F hien danh sach ket qua co doan trich to sang, loai cau, trang thai va so trang; dung mui ten len xuong hoac bam de nhay toi cau'] }
+    ],
     '3.4.43': [
       { group: 'Lop chuyen dong moi cho giao dien', items: ['Tab pill: nen chung truot muot giua cac che do tren thanh dau trang va thanh dieu huong duoi tren dien thoai', 'Nut lun nhe khi nhan, the cau hoi va the phan thi nang len khi re chuot, menu tha xuong bat ra tu goc nut', 'So dem lan len khi doi gia tri, nut Chep doi sang trang thai Da chep', 'Tat hoan toan khi chon che do chuyen dong Lite/Off hoac he thong yeu cau giam chuyen dong'] }
     ],
@@ -6449,7 +6509,7 @@
       { group: 'O nhap ma moi 6 so ngay trong panel Dong bo nhom', items: ['Them o Co ma moi tu may khac trong panel Dong bo nhom (extension va ban deploy): nhap 6 so, ma nhom hoac dan lien ket moi roi bam Tham gia, ke ca khi may dang o che do chu Kho', 'Dong trang thai dong bo hien them may chu Supabase dang dung va canh bao khi may chu chua co cau nao, de phat hien may bi tro sai du an'] }
     ],
     '3.4.34': [
-      { group: 'Hien thi phien ban tren dau trang', items: ['Huy hieu phien ban (vd v3.4.43) canh logo: extension doc tu manifest (ban dang thuc su chay), web ghi ro la Web; bam vao de xem Co gi moi'] }
+      { group: 'Hien thi phien ban tren dau trang', items: ['Huy hieu phien ban (vd v3.4.44) canh logo: extension doc tu manifest (ban dang thuc su chay), web ghi ro la Web; bam vao de xem Co gi moi'] }
     ],
     '3.4.33': [
       { group: 'Ma moi 6 so va QR dung duoc tren may chua cau hinh', items: ['QR va nut Chep lien ket moi gio kem dia chi may chu Supabase va khoa publishable (khong kem ma nhom): may moi quet QR hoac dan lien ket vao o Nhap ma so la vao duoc Kho cua ban, khong can file cau hinh', 'Man hinh Nhap ma so cung hien trong extension khi chua ket noi; o nhap nhan ma 6 so, ma nhom hoac ca lien ket moi', 'Lien ket moi co may chu khac may hien tai se hoi xac nhan truoc khi doi, va may chu tu lien ket thang cau hinh dung san', 'Ma 6 so chi vao duoc khi may chu Kho (may ban) dang mo QuizMaster de phat ma'] }
@@ -6605,10 +6665,10 @@
 
   let activeChangelog = null;
 
-  function openChangelogModal(version = '3.4.43', opts = {}) {
+  function openChangelogModal(version = '3.4.44', opts = {}) {
     if (!hasDom()) return null;
     if (activeChangelog) activeChangelog.close();
-    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.43'];
+    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.44'];
 
     const backdrop = document.createElement('div');
     backdrop.className = 'qm-modal-backdrop';
