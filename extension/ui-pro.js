@@ -6478,6 +6478,9 @@
 
   /* --- In-App What's New Changelog Modal --- */
   const CHANGELOG_ENTRIES = {
+    '3.4.45': [
+      { group: 'Sua thanh che do bi de len va tab Thi thu', items: ['Go pill trung lap tren thanh che do (da co pill truot san nen hai lop de len nhau); pill moi chi con tren thanh dieu huong duoi cua dien thoai', 'Ban web hien lai tab Luyen tap va Thi thu tren thanh che do (truoc day bi an nen mo trang Thi thu khong co tab nao duoc to sang)'] }
+    ],
     '3.4.44': [
       { group: 'Giao dien Indigo moi va Ctrl+F nang cap', items: ['Doi mau chu dao sang Indigo, nen xanh tim nhat, vien va bong do mem hon; chu de toi chuyen sang Midnight Indigo; bo goc lon hon (the 18px, o nhap 12px, chip dang vien thuoc)', 'The cau hoi: de lon dam de doc, lua chon thanh o rieng co ky hieu so tron, chan the tach thong tin va hanh dong, nut Chot dap an noi bat', 'Ctrl+F co bo loc ngay tren thanh: tim trong de hoac dap an, loc theo dang cau va trang thai', 'Ctrl+F hien danh sach ket qua co doan trich to sang, loai cau, trang thai va so trang; dung mui ten len xuong hoac bam de nhay toi cau'] }
     ],
@@ -6509,7 +6512,7 @@
       { group: 'O nhap ma moi 6 so ngay trong panel Dong bo nhom', items: ['Them o Co ma moi tu may khac trong panel Dong bo nhom (extension va ban deploy): nhap 6 so, ma nhom hoac dan lien ket moi roi bam Tham gia, ke ca khi may dang o che do chu Kho', 'Dong trang thai dong bo hien them may chu Supabase dang dung va canh bao khi may chu chua co cau nao, de phat hien may bi tro sai du an'] }
     ],
     '3.4.34': [
-      { group: 'Hien thi phien ban tren dau trang', items: ['Huy hieu phien ban (vd v3.4.44) canh logo: extension doc tu manifest (ban dang thuc su chay), web ghi ro la Web; bam vao de xem Co gi moi'] }
+      { group: 'Hien thi phien ban tren dau trang', items: ['Huy hieu phien ban (vd v3.4.45) canh logo: extension doc tu manifest (ban dang thuc su chay), web ghi ro la Web; bam vao de xem Co gi moi'] }
     ],
     '3.4.33': [
       { group: 'Ma moi 6 so va QR dung duoc tren may chua cau hinh', items: ['QR va nut Chep lien ket moi gio kem dia chi may chu Supabase va khoa publishable (khong kem ma nhom): may moi quet QR hoac dan lien ket vao o Nhap ma so la vao duoc Kho cua ban, khong can file cau hinh', 'Man hinh Nhap ma so cung hien trong extension khi chua ket noi; o nhap nhan ma 6 so, ma nhom hoac ca lien ket moi', 'Lien ket moi co may chu khac may hien tai se hoi xac nhan truoc khi doi, va may chu tu lien ket thang cau hinh dung san', 'Ma 6 so chi vao duoc khi may chu Kho (may ban) dang mo QuizMaster de phat ma'] }
@@ -6665,10 +6668,10 @@
 
   let activeChangelog = null;
 
-  function openChangelogModal(version = '3.4.44', opts = {}) {
+  function openChangelogModal(version = '3.4.45', opts = {}) {
     if (!hasDom()) return null;
     if (activeChangelog) activeChangelog.close();
-    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.44'];
+    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.45'];
 
     const backdrop = document.createElement('div');
     backdrop.className = 'qm-modal-backdrop';

@@ -468,8 +468,7 @@ a:focus-visible,
   display: none;
 }
 
-body[data-env="web"] #btn-mode-practice,
-body[data-env="web"] #btn-mode-exam,
+/* Luyện tập và Thi thử hiện cả trên bản web (trước đây bị ẩn nên mở trang Thi thử mà không có tab nào được tô sáng) */
 body[data-env="web"] #btn-restart-quiz {
   display: none;
 }
