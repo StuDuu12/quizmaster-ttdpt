@@ -6478,6 +6478,9 @@
 
   /* --- In-App What's New Changelog Modal --- */
   const CHANGELOG_ENTRIES = {
+    '3.4.48': [
+      { group: 'Lich su luot luu toi 10000 luot', items: ['500 luot moi nhat van dung de suy luan dap an; luot cu hon chuyen vao kho luot cu thay vi bi xoa', 'Kho luot cu luu tren may (Extension: chrome.storage, web: IndexedDB) va dong bo nhom thanh cac khoi 250 luot tren Supabase', 'Tab Lich su luot hien ca luot moi lan luot cu, co phan trang; Xoa lich su xoa ca kho luot cu', 'Extension them quyen unlimitedStorage, can nap lai Extension'] }
+    ],
     '3.4.47': [
       { group: 'Cach giai cho chu de Xu ly du lieu', items: ['Moi cau thuoc dang tinh toan co muc Cach giai: nhan dien dang bai, cong thuc va tung buoc tinh (so bit cho N muc, 2^n muc, khoang cach Hamming, so mau va so bien do PCM, luong tu, don cong / ban song cong / song cong, truyen di bo, thoi gian phat goi...)', 'Cau dang ly thuyet (ma duong, OSI, dinh ly lay mau, cac loai tre, thoi gian trao doi theo hinh) co quy tac nhan dien va cong thuc', 'Neu dap an trong Kho khac ket qua tinh, muc Cach giai bao de ban kiem tra lai', 'Hien o the cau hoi trong Kho, goi y Luyen tap, bang ket qua Thi thu va khung Doi chieu tren trang LMS; them So tay cach giai trong tab Giao trinh'] }
     ],
@@ -6674,10 +6677,10 @@
 
   let activeChangelog = null;
 
-  function openChangelogModal(version = '3.4.47', opts = {}) {
+  function openChangelogModal(version = '3.4.48', opts = {}) {
     if (!hasDom()) return null;
     if (activeChangelog) activeChangelog.close();
-    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.47'];
+    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.48'];
 
     const backdrop = document.createElement('div');
     backdrop.className = 'qm-modal-backdrop';

@@ -1108,8 +1108,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.47';
-      return { ok: true, runnerApiVersion: '3.4.47', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.48';
+      return { ok: true, runnerApiVersion: '3.4.48', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 
@@ -1155,8 +1155,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.47';
-      return { ok: true, runnerApiVersion: '3.4.47', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.48';
+      return { ok: true, runnerApiVersion: '3.4.48', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 
@@ -1778,6 +1778,14 @@ function filterCleanAttempts(list) {
   return (Array.isArray(list) ? list : []).filter(a => a && !QuizVerifier.isLegacyPoisonedBanner80Attempt?.(a));
 }
 
+// Kho lượt cũ: lượt vượt quá 500 lượt mới nhất được giữ lại (tối đa 10000 lượt tổng), không bị xóa.
+const ATTEMPT_ARCHIVE_KEY = 'quizmaster_attempts_archive';
+async function archiveAttempts(list, opts = {}) {
+  if (!Array.isArray(list) || !list.length) return;
+  const d = await chrome.storage.local.get(ATTEMPT_ARCHIVE_KEY);
+  await chrome.storage.local.set({ [ATTEMPT_ARCHIVE_KEY]: QuizSync.mergeArchive(d[ATTEMPT_ARCHIVE_KEY] || [], list, opts) });
+}
+
 async function recomputeDeduction(extraAttempt = null) {
   const d = await chrome.storage.local.get(['quizmaster_raw_bank', 'quizmaster_bank', QuizAI.ANSWERS_KEY, 'quizmaster_attempts']);
   const rawAttempts = Array.isArray(d.quizmaster_attempts) ? [...d.quizmaster_attempts] : [];
@@ -1785,7 +1793,8 @@ async function recomputeDeduction(extraAttempt = null) {
   if (extraAttempt?.id && !QuizVerifier.isLegacyPoisonedBanner80Attempt?.(extraAttempt) && !attempts.some(a => a.id === extraAttempt.id)) {
     attempts.unshift(extraAttempt);
   }
-  const trimmed = attempts.slice(0, 500);
+  const { active: trimmed, overflow: attemptOverflow } = QuizSync.splitAttempts(attempts);
+  await archiveAttempts(attemptOverflow);
   const split = QuizCore.splitBanks(d.quizmaster_bank || {}, d.quizmaster_raw_bank || {});
   const questionsByKey = {};
   const serverProven = {};
@@ -1847,13 +1856,21 @@ const syncStore = {
     const d = await chrome.storage.local.get(['quizmaster_raw_bank', 'quizmaster_bank', QuizAI.ANSWERS_KEY, QuizSync.DELETED_KEY, 'quizmaster_bits', 'quizmaster_docs', 'quizmaster_attempts', 'quizmaster_meta']);
     return { raw: d.quizmaster_raw_bank || {}, bank: d.quizmaster_bank || {}, answers: d[QuizAI.ANSWERS_KEY] || {}, deleted: d[QuizSync.DELETED_KEY] || {}, bits: d.quizmaster_bits || {}, docs: d.quizmaster_docs || [], attempts: filterCleanAttempts(d.quizmaster_attempts), meta: d.quizmaster_meta || null };
   },
+  readArchive: async () => (await chrome.storage.local.get(ATTEMPT_ARCHIVE_KEY))[ATTEMPT_ARCHIVE_KEY] || [],
+  applyArchive: (list, opts = {}) => queued(() => archiveAttempts(list, opts)),
+  markArchivePushed: ids => queued(async () => {
+    const set = new Set(ids || []);
+    const cur = (await chrome.storage.local.get(ATTEMPT_ARCHIVE_KEY))[ATTEMPT_ARCHIVE_KEY] || [];
+    await chrome.storage.local.set({ [ATTEMPT_ARCHIVE_KEY]: cur.map(a => (set.has(a?.id) ? { ...a, _r: 1 } : a)) });
+  }),
   apply: ({ newRaw, newAnswers, newDeleted = {}, newBits = {}, newDocs = [], newAttempts = [], newMeta = undefined }) => queued(async () => {
     const d = await chrome.storage.local.get(['quizmaster_raw_bank', QuizAI.ANSWERS_KEY, QuizSync.DELETED_KEY, 'quizmaster_bits', 'quizmaster_docs', 'quizmaster_attempts', 'quizmaster_meta']);
     const docMap = new Map((d.quizmaster_docs || []).map(x => [x.id, x]));
     for (const doc of newDocs) if (doc?.id) docMap.set(doc.id, doc);
     const attMap = new Map(filterCleanAttempts(d.quizmaster_attempts).map(x => [x.id, x]));
     for (const att of filterCleanAttempts(newAttempts)) if (att?.id) attMap.set(att.id, att);
-    const mergedAttempts = [...attMap.values()].sort((a, b) => String(b.at || '').localeCompare(String(a.at || ''))).slice(0, 500);
+    const { active: mergedAttempts, overflow: attemptOverflow } = QuizSync.splitAttempts([...attMap.values()]);
+    await archiveAttempts(attemptOverflow);
     await chrome.storage.local.set({
       quizmaster_raw_bank: QuizCore.rawBankFrom(d.quizmaster_raw_bank, newRaw.map(QuizCore.toRaw)),
       [QuizAI.ANSWERS_KEY]: { ...(d[QuizAI.ANSWERS_KEY] || {}), ...newAnswers },

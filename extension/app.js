@@ -100,6 +100,46 @@ document.addEventListener("DOMContentLoaded", async () => {
   let aiSettings = { ...(AI?.DEFAULTS || {}) }, aiDrafts = {}, aiBatchRunning = false, aiVerifyRunning = false;
   let aiBatchPaused = false;
   let khoAttempts = [], khoDeduction = {}, pendingAttempt = null;
+  // Kho lượt cũ (lượt vượt 500 lượt mới nhất, tối đa 10000 lượt tổng): extension lưu trong chrome.storage, web lưu trong IndexedDB.
+  let khoArchive = [];
+  const ATTEMPT_ARCHIVE_KEY = 'quizmaster_attempts_archive';
+  const archIdb = {
+    open() {
+      return new Promise((resolve, reject) => {
+        if (typeof indexedDB === 'undefined') { reject(new Error('no idb')); return; }
+        const req = indexedDB.open('quizmaster_archive', 1);
+        req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains('kv')) req.result.createObjectStore('kv'); };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    },
+    async get() {
+      const db = await this.open();
+      return new Promise(resolve => { const r = db.transaction('kv').objectStore('kv').get(ATTEMPT_ARCHIVE_KEY); r.onsuccess = () => resolve(Array.isArray(r.result) ? r.result : []); r.onerror = () => resolve([]); });
+    },
+    async set(list) {
+      const db = await this.open();
+      return new Promise(resolve => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(list, ATTEMPT_ARCHIVE_KEY); tx.oncomplete = () => resolve(true); tx.onerror = () => resolve(false); });
+    }
+  };
+  async function loadArchive() {
+    try { khoArchive = extStore ? ((await chrome.storage.local.get(ATTEMPT_ARCHIVE_KEY))[ATTEMPT_ARCHIVE_KEY] || []) : await archIdb.get(); } catch { khoArchive = []; }
+    return khoArchive;
+  }
+  async function saveArchive(list) {
+    khoArchive = Array.isArray(list) ? list : [];
+    try { if (extStore) await chrome.storage.local.set({ [ATTEMPT_ARCHIVE_KEY]: khoArchive }); else await archIdb.set(khoArchive); } catch {}
+  }
+  async function archiveAdd(list, opts = {}) {
+    if (!Array.isArray(list) || !list.length || !window.QuizSync?.mergeArchive) return;
+    await saveArchive(QuizSync.mergeArchive(khoArchive, list, opts));
+  }
+  // Lượt hiển thị trong Lịch sử: 500 lượt gần nhất cộng kho lượt cũ, bỏ trùng theo id.
+  function allAttemptsForHistory() {
+    const map = new Map();
+    for (const a of [...(khoArchive || []), ...(khoAttempts || [])]) if (a?.id && Array.isArray(a.items)) map.set(a.id, a);
+    return [...map.values()];
+  }
   let userNotes = {};
   let khoMeta = {};
   let familyGroupMode = false;
@@ -149,7 +189,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     let swReloaded = false;
     const reloadOnSwUpdate = ver => {
       if (swReloaded) return;
-      const tag = String(ver || 'v3.4.47');
+      const tag = String(ver || 'v3.4.48');
       try {
         if (sessionStorage.getItem('qm_sw_reloaded') === tag) return;
         sessionStorage.setItem('qm_sw_reloaded', tag);
@@ -158,7 +198,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       location.reload();
     };
     navigator.serviceWorker.addEventListener?.('controllerchange', () => {
-      if (hadController) reloadOnSwUpdate('v3.4.47');
+      if (hadController) reloadOnSwUpdate('v3.4.48');
     });
     navigator.serviceWorker.addEventListener?.('message', ev => {
       if (ev.data?.type === 'QUIZMASTER_SW_UPDATED') reloadOnSwUpdate(ev.data.version);
@@ -2027,7 +2067,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
   function histFilteredAttempts() {
     const qmap = histQuestionMap(), text = histUi.text;
-    return (khoAttempts || []).filter(a => {
+    return allAttemptsForHistory().filter(a => {
       if (!a || !Array.isArray(a.items)) return false;
       if (histUi.topic !== 'all' && (a.topicKey || '') !== histUi.topic) return false;
       const sc = histScore(a);
@@ -2098,7 +2138,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   function renderHistoryView(opts = {}) {
     const $ = id => document.getElementById(id);
     if (!$('hist-body')) return;
-    const all = (khoAttempts || []).filter(a => a && Array.isArray(a.items));
+    const all = allAttemptsForHistory();
     const st = khoDeduction?.stats || {};
     const dataSig = `${all.length}|${all[0]?.id || ''}|${all[all.length - 1]?.id || ''}|${st.provenTrueCount || 0}|${st.provenFalseCount || 0}|${Object.keys(khoDeduction?.conflicted || {}).length}`;
     if (opts.live && dataSig === histLastDataSig) return;
@@ -3289,9 +3329,11 @@ document.addEventListener("DOMContentLoaded", async () => {
         pendingAttempt = JSON.parse(localStorage.getItem('quizmaster_pending_attempt') || 'null');
       }
     } catch {}
+    await loadArchive();
     if (extStore) {
       chrome.storage.onChanged.addListener((c, area) => {
         if (area !== 'local') return;
+        if (c[ATTEMPT_ARCHIVE_KEY]) { khoArchive = c[ATTEMPT_ARCHIVE_KEY].newValue || []; if (currentView === 'history') renderHistoryView({ live: true }); }
         if (c.quizmaster_attempts) khoAttempts = filterCleanAttempts(c.quizmaster_attempts.newValue);
         if (c.quizmaster_deduction) khoDeduction = c.quizmaster_deduction.newValue || {};
         if (c.quizmaster_pending_attempt) pendingAttempt = c.quizmaster_pending_attempt.newValue || null;
@@ -3325,6 +3367,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById('deduction-clear')?.addEventListener('click', async () => {
       if (!khoAttempts.length || !confirm('Xóa lịch sử các lượt điểm % trên máy này? (Không xóa các câu hỏi hay đáp án đã chốt.)')) return;
       khoAttempts = []; khoDeduction = {};
+      await saveArchive([]);
       if (extStore) await chrome.storage.local.set({ quizmaster_attempts: [], quizmaster_deduction: {} });
       else { localStorage.setItem('quizmaster_attempts_app', '[]'); localStorage.setItem('quizmaster_deduction_app', '{}'); }
       renderDeductionPanel();
@@ -3347,7 +3390,10 @@ document.addEventListener("DOMContentLoaded", async () => {
           templateNote(`Đã ghi lượt ${attempt.scorePct}% (${correct}/${total}): chốt +${res.newlyLocked || 0} câu${unl}, loại trừ +${res.newlyFlaggedWrong || 0} đáp án sai.`);
         }
       } else {
-        khoAttempts = [attempt, ...khoAttempts.filter(a => a.id !== attempt.id)].slice(0, 500);
+        const recList = [attempt, ...khoAttempts.filter(a => a.id !== attempt.id)];
+        const splitRec = window.QuizSync?.splitAttempts ? QuizSync.splitAttempts(recList) : { active: recList.slice(0, 500), overflow: [] };
+        khoAttempts = splitRec.active;
+        await archiveAdd(splitRec.overflow);
         localStorage.setItem('quizmaster_attempts_app', JSON.stringify(khoAttempts));
         localStorage.setItem('quizmaster_pending_attempt', JSON.stringify(pendingAttempt));
         await runDeductionRecompute();
@@ -3480,7 +3526,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   function renderDeductionPanel() {
     // Lượt mới / suy luận mới: cập nhật số lượt trên nút và vẽ lại tab Lịch sử lượt nếu đang mở.
-    const histCount = document.getElementById('header-history-count'); if (histCount) histCount.textContent = (khoAttempts || []).length;
+    const histCount = document.getElementById('header-history-count'); if (histCount) histCount.textContent = allAttemptsForHistory().length;
     if (currentView === 'history') renderHistoryView({ live: true });
     const statusEl = document.getElementById('deduction-status');
     const summaryEl = document.getElementById('deduction-summary');
@@ -5650,6 +5696,9 @@ document.addEventListener("DOMContentLoaded", async () => {
       getState: async () => (await loadState()) || {},
       setState: async st => { try { localStorage.setItem(STATE, JSON.stringify(st)); } catch {} },
       read: async () => ({ raw: rawBank, bank: questionBank, answers: aiDrafts, deleted: khoDeleted, bits: topicNames, docs: syllabusDocs, attempts: filterCleanAttempts(khoAttempts), meta: khoMeta }),
+      readArchive: async () => khoArchive,
+      applyArchive: async (list, opts = {}) => { await archiveAdd(list, opts); if (currentView === 'history') renderHistoryView({ live: true }); },
+      markArchivePushed: async ids => { const set = new Set(ids || []); await saveArchive(khoArchive.map(a => (set.has(a?.id) ? { ...a, _r: 1 } : a))); },
       apply: async ({ newRaw, newAnswers, newDeleted = {}, newBits = {}, newDocs = [], newAttempts = [], newMeta = null }) => {
         const hadItemsBefore = rawBank.length > 0 || questionBank.length > 0;
         const ansKeys = Object.keys(newAnswers || {});
@@ -5677,7 +5726,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (cleanIncomingAttempts.length) {
           const aMap = new Map(filterCleanAttempts(khoAttempts).map(a => [a.id, a]));
           for (const a of cleanIncomingAttempts) if (a?.id) aMap.set(a.id, a);
-          khoAttempts = [...aMap.values()].sort((a, b) => String(b.at || '').localeCompare(String(a.at || ''))).slice(0, 500);
+          const splitIn = S.splitAttempts([...aMap.values()]);
+          khoAttempts = splitIn.active;
+          await archiveAdd(splitIn.overflow);
           try { localStorage.setItem('quizmaster_attempts_app', JSON.stringify(khoAttempts)); } catch {}
         }
         try { localStorage.setItem('quizmaster_deleted_app', JSON.stringify(khoDeleted)); } catch {}
@@ -7142,7 +7193,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       { category: 'Công cụ', title: 'Xem Thống kê độ phủ, 417-Tile & Kế hoạch thi', subtitle: 'Độ phủ chủ đề, đồng thuận AI, bản đồ 417 câu', run: () => openAnalyticsDashboard() },
       { category: 'Công cụ', title: 'Kiểm tra sức khỏe & Sao lưu 5 mốc (SHA-256)', subtitle: 'Supabase, Telemetry, bộ nhớ ảnh, khôi phục nhanh', run: () => openHealthBackupModal() },
       { category: 'Công cụ', title: 'Mở Hướng dẫn nhanh 4 bước (Onboarding)', run: () => UI?.openOnboardingModal?.() },
-      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.47', run: () => UI?.openChangelogModal?.('3.4.47') },
+      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.48', run: () => UI?.openChangelogModal?.('3.4.48') },
       { category: 'Công cụ', title: 'Thu gọn / mở rộng thanh bộ lọc bên trái', shortcut: '[', run: () => UI?.display?.toggleSidebar?.() },
       { category: 'Công cụ', title: 'Đổi giao diện Sáng / Tối / Giấy ấm', subtitle: `Hiện tại: ${UI?.theme?.label?.() || 'Sáng'}`, run: () => UI?.theme?.cycle?.() },
       { category: 'Công cụ', title: 'Đổi mật độ thẻ: Thoáng / Gọn', subtitle: `Hiện tại: ${UI?.display?.get?.().density === 'compact' ? 'Gọn' : 'Thoáng'}`, run: () => UI?.display?.setDensity?.(UI.display.get().density === 'compact' ? 'comfortable' : 'compact') },
@@ -7401,15 +7452,15 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById('btn-header-projector')?.addEventListener('click', () => { closeTools(); openProjectorForKho(); });
     document.getElementById('btn-header-shortcuts')?.addEventListener('click', () => { closeTools(); UI.openShortcutsModal(); });
     document.getElementById('btn-header-onboarding')?.addEventListener('click', () => { closeTools(); UI.openOnboardingModal?.(); });
-    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.47'); });
+    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.48'); });
     // Huy hiệu phiên bản: extension đọc từ manifest (bản đang thật sự chạy), web dùng bản dựng.
     const verBtn = document.getElementById('app-version');
     if (verBtn) {
-      let ver = '3.4.47';
+      let ver = '3.4.48';
       try { if (extStore) ver = chrome.runtime.getManifest().version || ver; } catch {}
       verBtn.textContent = `v${ver}`;
       verBtn.title = `QuizMaster ${ver} (${extStore ? 'Extension' : 'Web'}). Bấm để xem Có gì mới.`;
-      verBtn.addEventListener('click', () => UI.openChangelogModal?.('3.4.47'));
+      verBtn.addEventListener('click', () => UI.openChangelogModal?.('3.4.48'));
     }
     document.getElementById('kho-focus-triage')?.addEventListener('click', () => openFocusTriage(0));
     document.getElementById('kho-add-question')?.addEventListener('click', () => openManualQuestionModal(null));
@@ -7866,14 +7917,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     window.addEventListener('hashchange', () => { handleHashDeepLink().catch(() => {}); });
     handleHashDeepLink().catch(() => {});
 
-    // 5. One-time What's New (v3.4.47) check
+    // 5. One-time What's New (v3.4.48) check
     try {
       const seen = localStorage.getItem('qm_changelog_seen');
-      if (seen && seen !== '3.4.47' && UI?.openChangelogModal) {
+      if (seen && seen !== '3.4.48' && UI?.openChangelogModal) {
         // Show only for upgrading users who already used an earlier version
-        UI.openChangelogModal('3.4.47');
+        UI.openChangelogModal('3.4.48');
       } else if (!seen) {
-        localStorage.setItem('qm_changelog_seen', '3.4.47');
+        localStorage.setItem('qm_changelog_seen', '3.4.48');
       }
     } catch {}
     initMotionLayer();
@@ -7938,7 +7989,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             ok: false,
             staleSw: isStale,
             error: isStale
-              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.47). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
+              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.48). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
               : msg
           };
         });
@@ -8255,7 +8306,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       } else if (connected) {
         connPill.className = 'qm-runner-conn-pill is-connected';
         connPill.textContent = extStore
-          ? (runnerSwVerified ? 'Extension v3.4.47 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
+          ? (runnerSwVerified ? 'Extension v3.4.48 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
           : `Vercel ↔ Extension${runnerBridgeVersion ? ' v' + runnerBridgeVersion : ''} · Tự động đầy đủ`;
       } else {
         connPill.className = 'qm-runner-conn-pill is-connected';

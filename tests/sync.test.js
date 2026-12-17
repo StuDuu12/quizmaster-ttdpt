@@ -706,3 +706,38 @@ test('sync quarantines pre-v3.4.11 poisoned banner-80% attempts while keeping v2
   assert.equal(pushedIds.includes('att-poisoned'), false, 'Supabase __attempts__ must scrub poisoned banner-80% attempts on sync');
   assert.deepEqual(pushedIds.sort(), ['att-real-100', 'att-v2-80'].sort());
 });
+
+test('attempts beyond the newest 500 move to the archive, are pushed as immutable chunks and reach other clients', async () => {
+  const srv = fakeServer();
+  const att = i => ({ id: 'att-' + i, at: new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString(), correct: 5, total: 10, scorePct: 50, topicKey: 'learning2ne1.com:31', items: [{ key: keyOf('1'), sig: 'mc:a', value: { choices: ['a'] }, type: 'multiplechoice' }] });
+  const archClient = attempts => {
+    const c = client({ raw: Q.rawBankFrom({}, [mcq('1')]) });
+    c.db.attempts = attempts; c.db.archive = [];
+    c.read = async () => JSON.parse(JSON.stringify({ raw: c.db.raw, bank: c.db.bank, answers: c.db.answers, deleted: c.db.deleted, bits: c.db.bits, attempts: c.db.attempts }));
+    const baseApply = c.apply;
+    c.apply = async p => { await baseApply(p); if (p.newAttempts?.length) { const m = new Map([...c.db.attempts, ...p.newAttempts].map(a => [a.id, a])); const sp = S.splitAttempts([...m.values()]); c.db.attempts = sp.active; c.db.archive = S.mergeArchive(c.db.archive, sp.overflow); } };
+    c.readArchive = async () => c.db.archive;
+    c.applyArchive = async (list, opts) => { c.db.archive = S.mergeArchive(c.db.archive, list, opts); };
+    c.markArchivePushed = async ids => { const set = new Set(ids); c.db.archive = c.db.archive.map(a => (set.has(a.id) ? { ...a, _r: 1 } : a)); };
+    return c;
+  };
+  const A = archClient(Array.from({ length: 620 }, (_, i) => att(i)));
+  await S.run(cfg(), A, srv);
+  assert.equal(A.db.archive.length, 120, 'the 120 oldest attempts are archived, not dropped');
+  assert.ok(A.db.archive.every(a => a._r), 'archived attempts are marked as uploaded');
+  const archRows = [...srv.rows.values()].filter(r => r.key.startsWith(S.ARCH_PREFIX));
+  assert.equal(archRows.length, 1);
+  assert.equal(archRows[0].q.attempts.length, 120);
+  assert.equal([...srv.rows.values()].find(r => r.key === '__attempts__').q.attempts.length, 500);
+
+  const before = srv.rows.size;
+  await S.run(cfg(), A, srv);
+  assert.equal(srv.rows.size, before, 'a second run pushes no new archive chunk');
+
+  const B = archClient([]);
+  await S.run(cfg(), B, srv);
+  assert.equal(B.db.attempts.length, 500);
+  assert.equal(B.db.archive.length, 120, 'another client receives the archived attempts');
+  assert.ok(B.db.archive.every(a => a._r));
+  assert.equal(S.mergeArchive([], Array.from({ length: 12000 }, (_, i) => att(i))).length, S.ATTEMPT_TOTAL_CAP - S.ATTEMPT_ACTIVE_CAP);
+});

@@ -20,6 +20,34 @@
   const live = d => (d && !d.deleted ? d : null);
   const stamp = d => Date.parse(d?.lockedAt || d?.at || '') || 0;
   const hash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + s.length; };
+
+  // ---------- Kho lượt cũ (lưu tới 10000 lượt) ----------
+  // 500 lượt mới nhất vẫn nằm trong dòng __attempts__ (bộ suy luận dùng). Lượt cũ hơn chuyển sang "kho lượt cũ":
+  // trên Supabase là các dòng bất biến __attarch__:<mã> mỗi dòng tối đa 250 lượt, ở máy là danh sách riêng.
+  const ATTEMPT_ACTIVE_CAP = 500, ATTEMPT_TOTAL_CAP = 10000, ARCH_CHUNK = 250, ARCH_PREFIX = '__attarch__:';
+  const byNewest = (a, b) => String(b.at || '').localeCompare(String(a.at || ''));
+  const slimAttempt = a => ({
+    id: a.id, at: a.at, topicKey: a.topicKey || '', correct: a.correct, total: a.total, scorePct: a.scorePct, source: a.source || '', url: a.url || '',
+    items: (Array.isArray(a.items) ? a.items : []).map(i => ({ key: i.key, sig: i.sig ?? null, value: i.value ?? null, type: i.type || '' })),
+    ...(a._r ? { _r: 1 } : {})
+  });
+  // Gộp lượt vào kho lượt cũ: bỏ trùng theo id, giữ dấu _r (đã có trên Supabase), mới nhất trước, tối đa 10000 - 500.
+  function mergeArchive(archive, incoming, { remote = false } = {}) {
+    const map = new Map((Array.isArray(archive) ? archive : []).filter(a => a?.id).map(a => [a.id, a]));
+    for (const a of Array.isArray(incoming) ? incoming : []) {
+      if (!a?.id || isPoisonedAttempt(a)) continue;
+      const prev = map.get(a.id);
+      const slim = slimAttempt(a);
+      if (remote || prev?._r) slim._r = 1;
+      map.set(a.id, slim);
+    }
+    return [...map.values()].sort(byNewest).slice(0, ATTEMPT_TOTAL_CAP - ATTEMPT_ACTIVE_CAP);
+  }
+  // Tách danh sách lượt: 500 mới nhất giữ lại, phần dư chuyển vào kho lượt cũ.
+  function splitAttempts(list) {
+    const sorted = (Array.isArray(list) ? list : []).filter(a => a?.id).sort(byNewest);
+    return { active: sorted.slice(0, ATTEMPT_ACTIVE_CAP), overflow: sorted.slice(ATTEMPT_ACTIVE_CAP) };
+  }
   const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   const isPoisonedAttempt = a => {
     const fn = root.QuizVerifier?.isLegacyPoisonedBanner80Attempt;
@@ -221,7 +249,7 @@
 
   async function count(s, f) {
     try {
-      const res = await f(base(s) + '?select=key&key=not.in.(__probe__,__bits__,__docs__,__invite__,__attempts__,__meta__)&limit=1', { headers: headers(s, { prefer: 'count=exact' }) });
+      const res = await f(base(s) + '?select=key&key=not.in.(__probe__,__bits__,__docs__,__invite__,__attempts__,__meta__)&key=not.like.*attarch*&limit=1', { headers: headers(s, { prefer: 'count=exact' }) });
       const m = res.ok && res.headers?.get?.('content-range')?.match(/\/(\d+)$/);
       return m ? Number(m[1]) : null;
     } catch { return null; }
@@ -565,6 +593,8 @@
     const remoteAttemptsRow = pulled.find(r => r.key === ATTEMPTS_KEY);
     const remoteMetaRow = pulled.find(r => r.key === META_KEY);
     const remoteMap = new Map(remote.map(r => [r.key, r]));
+    const remoteArch = pulled.filter(r => r.key.startsWith(ARCH_PREFIX)).flatMap(r => (Array.isArray(r.q?.attempts) ? r.q.attempts : []));
+    if (remoteArch.length && typeof store.applyArchive === 'function') await store.applyArchive(remoteArch, { remote: true });
 
     // 1) Kéo về: câu mới, đáp án thắng theo rev, chủ đề, giáo trình, lượt chấm điểm %, metadata nhóm.
     const before = await store.read();
@@ -611,7 +641,7 @@
     const rows = [];
     let bitsHash = state.bitsHash, bitsNeeded = false;
     let docsHash = state.docsHash, docsNeeded = false;
-    let attemptsHash = state.attemptsHash, attemptsNeeded = false;
+    let attemptsHash = state.attemptsHash, attemptsNeeded = false, archPushedIds = [];
     let metaHash = state.metaHash, metaNeeded = false;
 
     if (editable) {
@@ -648,7 +678,17 @@
       for (const a of [...remoteAttemptsList, ...(after.attempts || [])]) {
         if (a?.id && !isPoisonedAttempt(a)) mergedAttMap.set(a.id, a);
       }
-      const myAttempts = [...mergedAttMap.values()].sort((a, b) => String(b.at || '').localeCompare(String(a.at || ''))).slice(0, 200);
+      const { active: myAttempts, overflow: attOverflow } = splitAttempts([...mergedAttMap.values()]);
+      if (attOverflow.length && typeof store.applyArchive === 'function') await store.applyArchive(attOverflow);
+      // Lượt cũ chưa có trên Supabase: đẩy thành các khối bất biến tối đa 250 lượt.
+      if (typeof store.readArchive === 'function') {
+        const pending = (await store.readArchive()).filter(a => a?.id && !a._r).sort(byNewest);
+        for (let i = 0; i < pending.length; i += ARCH_CHUNK) {
+          const chunk = pending.slice(i, i + ARCH_CHUNK).map(({ _r, ...a }) => a);
+          rows.push({ key: ARCH_PREFIX + hash(chunk.map(a => a.id).join('|')), q: { attempts: chunk }, a: null, s: null });
+        }
+        if (pending.length) archPushedIds = pending.map(a => a.id);
+      }
       attemptsHash = hash(JSON.stringify(myAttempts));
       attemptsNeeded = (myAttempts.length > 0 || remoteAttemptsList.length > 0) && state.attemptsHash !== attemptsHash && !same(myAttempts, remoteAttemptsList);
       if (attemptsNeeded) rows.push({ key: ATTEMPTS_KEY, q: { attempts: myAttempts }, a: null, s: null });
@@ -661,6 +701,7 @@
       }
 
       if (rows.length) await push(settings, rows, f);
+      if (archPushedIds.length && typeof store.markArchivePushed === 'function') await store.markArchivePushed(archPushedIds);
       out.forEach(o => { pushed[o.row.key] = o.h; });
       const tg = testGroupOf(settings.group);
       if (tg && testOut.length) {
@@ -1055,7 +1096,7 @@
       const started = Date.now();
       try {
         const res = await f(
-          base(settings) + '?select=key&key=not.in.(__probe__,__bits__,__docs__,__invite__,__attempts__,__meta__)&limit=1',
+          base(settings) + '?select=key&key=not.in.(__probe__,__bits__,__docs__,__invite__,__attempts__,__meta__)&key=not.like.*attarch*&limit=1',
           { headers: headers(settings, { prefer: 'count=exact' }) }
         );
         latencyMs = Math.max(0, Date.now() - started);
@@ -1197,6 +1238,6 @@ end $$;
 grant execute on function public.kho_register_totp(text) to anon;
 grant execute on function public.kho_redeem_totp(text) to anon;`;
 
-  root.QuizSync = { SETTINGS_KEY, STATE_KEY, DELETED_KEY, META_KEY, GROUP_RE, TOTP_RE, TOTP_STEP_SEC, REALTIME_HEARTBEAT_MS, generateTotp, otpauthUri, publishInvite, redeemInvite, mergeAnswer, mergeMeta, nextDraft, nextDeleted, validate, canEdit, createReadOnlyShareUrl, parseShareParams, exportDeltaPatch, applyDeltaPatch, run, check, rowOf, connectRealtime, healthCheck, SETUP_SQL };
+  root.QuizSync = { ATTEMPT_ACTIVE_CAP, ATTEMPT_TOTAL_CAP, ARCH_PREFIX, slimAttempt, mergeArchive, splitAttempts, SETTINGS_KEY, STATE_KEY, DELETED_KEY, META_KEY, GROUP_RE, TOTP_RE, TOTP_STEP_SEC, REALTIME_HEARTBEAT_MS, generateTotp, otpauthUri, publishInvite, redeemInvite, mergeAnswer, mergeMeta, nextDraft, nextDeleted, validate, canEdit, createReadOnlyShareUrl, parseShareParams, exportDeltaPatch, applyDeltaPatch, run, check, rowOf, connectRealtime, healthCheck, SETUP_SQL };
   if (typeof module !== 'undefined') module.exports = root.QuizSync;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
