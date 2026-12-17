@@ -1522,3 +1522,20 @@ test('match answers are never locked or overwritten by attempt scores, only by t
   const old = { [k]: { value: wrong, by: 'claude', locked: true, provenBy: 'math', proofDirect: true, rev: 1 } };
   assert.equal(QuizVerifier.reconcileDraftsWithDeduction(old, ded, { questionsByKey: qs }).answers[k].locked, false); // chốt cũ bị gỡ
 });
+
+test('explainQuestion recognises Xử lý dữ liệu problem families and computes the textbook result', () => {
+  const ex = question => QuizVerifier.explainQuestion({ question });
+  assert.equal(ex('Để biến đổi PCM của tín hiệu f(t) trong khoảng thời gian [-3,3] với giá trị lấy mẫu là 0.5 thì có bao nhiêu giá trị mẫu?').result, '13');
+  assert.equal(ex('Để biến đổi PCM của tín hiệu f(t) trong khoảng thời gian [-3,3] với giá trị lấy mẫu là 0.5 thì có bao nhiêu giá trị biên độ?').result, '8');
+  assert.equal(ex('Để biến đổi PCM của tín hiệu f(t) trong khoảng thời gian [-3,3] với giá trị lấy mẫu là 0.5 và bước lượng tử là 1 thì cần tối thiểu bao nhiêu bit để mã hóa cho một mức giá trị?').result, '2');
+  assert.equal(ex('Để biểu diễn 12 mức tín hiệu phải sử dụng ít nhất bao nhiêu bit để mã hóa cho một mức tín hiệu?').result, '4');
+  assert.equal(ex('Hai từ mã sau: 0000 1111 và 0101 1010 có khoảng cách Haming bằng bao nhiêu?').result, '4');
+  assert.equal(ex('Trạm A có 8 gói, tin trạm B có 12 gói tin truyền theo chế độ bán song công, khởi phát từ B. Vậy cần bao nhiêu lần phát tin để thực hiện trao đổi hết thông tin?').result, '23');
+  assert.equal(ex('Trạm A có 8 gói tin trạm B có 12 gói tin truyền theo chế độ đơn công từ B. Vậy cần bao nhiêu lần phát tin?').result, '12');
+  assert.equal(ex('1 gói có dung lượng là 250B. Tốc độ phát của thiết bị nguồn là 16000bps. Hỏi để phát hết gói dữ liệu cần thời gian là bao nhiêu ms?').result, '125');
+  const tip = ex('Đây là biểu diễn của loại mã đường nào?');
+  assert.equal(tip.id, 'line-code');
+  assert.equal(tip.result, '');
+  assert.equal(ex('Đâu là thuộc tính của đa phương tiện?'), null);
+  assert.ok(QuizVerifier.EXPLAIN_HANDBOOK.length >= 15);
+});

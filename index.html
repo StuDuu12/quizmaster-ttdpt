@@ -20,7 +20,7 @@
         </span>
         <div class="logo-text">
           <h1>QuizMaster</h1>
-          <button type="button" class="qm-version" id="app-version" translate="no" title="Phiên bản đang chạy. Bấm để xem Có gì mới.">v3.4.46</button>
+          <button type="button" class="qm-version" id="app-version" translate="no" title="Phiên bản đang chạy. Bấm để xem Có gì mới.">v3.4.47</button>
           <select id="header-course-select" class="filter-select" aria-label="Chọn học phần" title="Chuyển nhanh học phần">
             <option value="ttdpt">Truyền thông đa phương tiện</option>
             <option value="__new__">+ Tạo học phần mới...</option>
@@ -118,7 +118,7 @@
               <div class="qm-menu-sep"></div>
               <button type="button" class="qm-menu-item" id="btn-header-shortcuts"><span>Phím tắt bàn phím</span><kbd class="qm-kbd">?</kbd></button>
               <button type="button" class="qm-menu-item" id="btn-header-onboarding"><span>Hướng dẫn nhanh 4 bước</span></button>
-              <button type="button" class="qm-menu-item" id="btn-header-changelog"><span>Có gì mới (v3.4.46)</span></button>
+              <button type="button" class="qm-menu-item" id="btn-header-changelog"><span>Có gì mới (v3.4.47)</span></button>
             </div>
           </div>
         </details>
@@ -232,6 +232,7 @@
               </div>
             </div>
             <div class="hint-content" id="hint-answer-text">Chưa có dữ liệu đáp án.</div>
+            <div class="hint-explain" id="hint-explain"></div>
           </div>
 
           <!-- FSRS / SM-2 Spaced Repetition Self-Rating Bar (#17) -->
@@ -697,6 +698,7 @@
         <div class="kho-group">
           <p class="kho-group-title">Công cụ trực quan</p>
           <div class="kho-list">
+            <button type="button" id="docs-open-handbook" class="kho-item"><span>Sổ tay cách giải (Xử lý dữ liệu)</span><span class="kho-count">Mẹo</span></button>
             <button type="button" id="docs-open-lab" class="kho-item"><span>Mô phỏng Mã đường & Công thức</span><span class="kho-count">SVG</span></button>
           </div>
         </div>

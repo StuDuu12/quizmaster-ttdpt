@@ -1070,6 +1070,21 @@
     if (q.type === "fill") return (v.blanks || []).join(" | ");
     return (v.choices || []).map(t => (q.options || []).indexOf(t) + 1 || t).join(", ");
   }
+  // Cách giải ngay trên khung đối chiếu: nhận diện dạng bài, công thức, các bước tính (giữ trạng thái mở khi khung vẽ lại).
+  let hudExplainOpen = false;
+  function explainHud(q, ans) {
+    const e = globalThis.QuizVerifier?.explainQuestion?.(q);
+    if (!e) return '';
+    const kho = ans?.value && QuizVerifier.formatAnswerPreview ? QuizVerifier.formatAnswerPreview(q, ans.value) : '';
+    const norm = s => String(s || '').toLowerCase().replace(/\s+/g, '').split('|').sort().join('|');
+    const diff = e.result && kho && norm(kho) !== norm(e.result);
+    return `<details class="qm-explain-hud"${hudExplainOpen ? ' open' : ''}><summary>Cách giải: ${escapeHud(e.title)}${e.result ? ` <b>= ${escapeHud(e.result)}</b>` : ''}</summary>`
+      + `<p><b>Nhận diện:</b> ${escapeHud(e.cue)}</p><p><b>Công thức:</b> ${escapeHud(e.formula)}</p>`
+      + (e.steps.length ? `<ol>${e.steps.map(s => `<li>${escapeHud(s)}</li>`).join('')}</ol>` : '')
+      + (diff ? `<p class="qm-explain-hud-warn">Kho ghi "${escapeHud(kho)}", khác kết quả tính "${escapeHud(e.result)}".</p>` : '')
+      + '</details>';
+  }
+
   function updateAssistantState() {
     const active = getActiveQuestionPanel();
     if (!active) return;
@@ -1113,7 +1128,8 @@
     const wrongHtml = wrongs.length && globalThis.QuizVerifier
       ? `<p class="qm-muted" style="margin-top:6px;color:#b91c1c;font-size:11.5px;">Đã loại trừ (chấm sai): ${wrongs.map(w => escapeHud(QuizVerifier.formatAnswerPreview(q, w.value))).filter(Boolean).join('; ')}</p>`
       : '';
-    answerText.innerHTML = (ans ? prettyAnswer(q, ans.value) : '<p class="qm-muted">Chưa có đáp án. Bấm "Hỏi AI câu này" hoặc mở Kho để nhập.</p>') + wrongHtml;
+    answerText.innerHTML = (ans ? prettyAnswer(q, ans.value) : '<p class="qm-muted">Chưa có đáp án. Bấm "Hỏi AI câu này" hoặc mở Kho để nhập.</p>') + wrongHtml + explainHud(q, ans);
+    answerText.querySelector('.qm-explain-hud')?.addEventListener('toggle', e => { hudExplainOpen = e.target.open; });
     markEliminatedOptionsInDOM(document, location.href, khoDeduction);
     renderInlineConfidenceBadgesInDOM(document, location.href);
   }

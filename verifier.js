@@ -3699,6 +3699,241 @@
     };
   }
 
+  // =========================================================================
+  // Giải thích cách giải (chủ đề Xử lý dữ liệu): nhận diện dạng bài từ đề, đưa công thức và các bước tính.
+  // Mỗi dạng có: id, title, cue (cách nhận diện), formula, match(text) và solve(text, q) -> { steps, result }.
+  // =========================================================================
+  const exFold = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().replace(/\s+/g, ' ').trim();
+  const exNum = s => Number(String(s).replace(',', '.'));
+  const exFmt = x => (Number.isInteger(x) ? String(x) : String(Math.round(x * 1000) / 1000));
+  const exLog2Ceil = n => (n <= 1 ? 0 : Math.ceil(Math.log2(n) - 1e-12));
+  const exBits = s => String(s || '').replace(/[^01]/g, '');
+  const exHamming = (a, b) => { let d = 0; for (let i = 0; i < Math.max(a.length, b.length); i++) if (a[i] !== b[i]) d++; return d; };
+  // Tín hiệu trong hình của nhóm câu PCM f(t) (đối chiếu đủ 6 câu trong Kho đều khớp).
+  const exPcmF = t => 0.2 * t * t - 0.2 * t + 1;
+  const exSamples = (a, b, h) => { const n = Math.floor((b - a) / h + 1e-9) + 1; return Array.from({ length: n }, (_, i) => Math.round((a + i * h) * 1e6) / 1e6); };
+  const exQuant = (v, step) => Math.round(Math.round(v / step) * step * 1e6) / 1e6;
+
+  const EXPLAIN_FAMILIES = [
+    {
+      id: 'levels-to-bits', title: 'Số bit cần cho N mức (N giá trị)',
+      cue: 'Đề cho số mức hoặc số giá trị cần biểu diễn và hỏi "ít nhất bao nhiêu bit".',
+      formula: 'k = ⌈log₂ N⌉ (số bit nhỏ nhất sao cho 2^k ≥ N)',
+      match: t => /(\d+)\s*(muc|gia tri)/.test(t) && /bao nhieu bit/.test(t) && !/luong tu|lay mau/.test(t),
+      solve: t => { const n = exNum(t.match(/(\d+)\s*(muc|gia tri)/)[1]); const k = exLog2Ceil(n); return { steps: [`N = ${n}`, `2^${Math.max(0, k - 1)} = ${2 ** Math.max(0, k - 1)} < ${n} ≤ 2^${k} = ${2 ** k}`, `Vậy cần k = ${k} bit`], result: String(k) }; }
+    },
+    {
+      id: 'bits-to-levels', title: 'Số mức tối đa với n bit',
+      cue: 'Đề cho số bit và hỏi "tối đa bao nhiêu mức (giá trị)".',
+      formula: 'Số mức = 2^n',
+      match: t => /(\d+)\s*bit/.test(t) && /toi da[^?]*(muc|gia tri)|bao nhieu muc/.test(t) && !/duoc hay khong|tu nhien/.test(t),
+      solve: t => { const n = exNum(t.match(/(\d+)\s*bit/)[1]); return { steps: [`n = ${n} bit`, `2^${n} = ${2 ** n}`], result: String(2 ** n) }; }
+    },
+    {
+      id: 'bits-feasible', title: 'Dùng n bit có mã hóa đủ m mức không',
+      cue: 'Đề hỏi "dùng n bit để mã hóa m mức có được hay không".',
+      formula: 'Được nếu 2^n ≥ m',
+      match: t => /(\d+)\s*bit[^?]*?(\d+)\s*muc/.test(t) && /duoc hay khong|co duoc/.test(t),
+      solve: t => { const m = t.match(/(\d+)\s*bit[^?]*?(\d+)\s*muc/); const n = exNum(m[1]), lv = exNum(m[2]); const ok = 2 ** n >= lv; return { steps: [`2^${n} = ${2 ** n} ${ok ? '≥' : '<'} ${lv}`], result: ok ? 'Được' : 'Không' }; }
+    },
+    {
+      id: 'values-to-levels', title: 'Số mức tín hiệu cho N giá trị',
+      cue: 'Đề hỏi "biểu diễn N giá trị cần ít nhất bao nhiêu mức tín hiệu".',
+      formula: 'Mỗi giá trị cần một mức riêng: số mức = N',
+      match: t => /bieu dien (\d+) gia tri[^?]*bao nhieu muc/.test(t),
+      solve: t => { const n = t.match(/bieu dien (\d+) gia tri/)[1]; return { steps: [`Mỗi giá trị ứng với đúng một mức, nên cần ${n} mức`], result: n }; }
+    },
+    {
+      id: 'range-max', title: 'Giá trị lớn nhất khi mã hóa liên tiếp từ a bằng n bit',
+      cue: 'Đề cho n bit, mã hóa các số tự nhiên liên tiếp bắt đầu từ a, hỏi giá trị lớn nhất.',
+      formula: 'n bit có 2^n mã, nên giá trị lớn nhất = a + 2^n − 1',
+      match: t => /(\d+) bit[^?]*tu nhien tu (-?\d+)[^?]*lon nhat/.test(t),
+      solve: t => { const m = t.match(/(\d+) bit[^?]*tu nhien tu (-?\d+)/); const n = exNum(m[1]), a = exNum(m[2]); const r = a + 2 ** n - 1; return { steps: [`2^${n} = ${2 ** n} giá trị liên tiếp`, `Giá trị lớn nhất = ${a} + ${2 ** n} − 1 = ${r}`], result: String(r) }; }
+    },
+    {
+      id: 'hamming-pair', title: 'Khoảng cách Hamming giữa hai từ mã',
+      cue: 'Đề cho hai từ mã nhị phân và hỏi khoảng cách Hamming.',
+      formula: 'Đếm số vị trí mà hai từ mã khác nhau (XOR rồi đếm số bit 1)',
+      match: t => /khoang cach ha?m+ing/.test(t) && (t.match(/[01]{4}(?:\s[01]{4})*/g) || []).length >= 2 && !/tim cac tu ma/.test(t),
+      solve: (t, q) => {
+        const words = (String(q.question).match(/[01]{4}(?:\s[01]{4})*/g) || []).map(exBits).slice(-2);
+        if (words.length < 2) return null;
+        const [a, b] = words; const x = [...a].map((c, i) => (c === b[i] ? '0' : '1')).join('');
+        return { steps: [`A = ${a}`, `B = ${b}`, `A XOR B = ${x}`, `Số bit 1 = ${exHamming(a, b)}`], result: String(exHamming(a, b)) };
+      }
+    },
+    {
+      id: 'hamming-find', title: 'Tìm từ mã có khoảng cách Hamming k',
+      cue: 'Đề cho một từ mã và k, yêu cầu chọn các từ mã có khoảng cách Hamming đúng bằng k.',
+      formula: 'Với từng phương án: XOR với từ mã gốc, đếm số bit 1, giữ phương án có đúng k bit khác',
+      match: t => /tim cac tu ma[^?]*khoang cach ha?m+ing la (\d+)/.test(t),
+      solve: (t, q) => {
+        const k = exNum(t.match(/khoang cach ha?m+ing la (\d+)/)[1]);
+        const base = exBits(String(q.question).split(/với từ mã sau:|voi tu ma sau:|:/i).pop());
+        if (!base) return null;
+        const rows = (q.options || []).map(o => { const w = exBits(typeof o === 'object' ? o.text : o); return { w, d: exHamming(base, w) }; });
+        return { steps: [`Từ mã gốc ${base}, cần khoảng cách ${k}`, ...rows.map(r => `${r.w}: khác ${r.d} bit${r.d === k ? ' (chọn)' : ''}`)], result: rows.filter(r => r.d === k).map(r => r.w).join(' | ') };
+      }
+    },
+    {
+      id: 'tree-branches', title: 'Số nhánh từ mã đi qua trên cây mã',
+      cue: 'Đề hỏi một từ mã (hoặc độ dài m) đi qua bao nhiêu nhánh của cây mã.',
+      formula: 'Mỗi ký hiệu của từ mã là một nhánh: số nhánh = độ dài từ mã',
+      match: t => /bao nhieu nhanh/.test(t) && /(chieu dai la (\d+)|tu ma [01 ]{4,})/.test(t),
+      solve: (t, q) => { const m = t.match(/chieu dai la (\d+)/); const len = m ? exNum(m[1]) : exBits(String(q.question).match(/[01][01 ]{3,}[01]/)?.[0]).length; return { steps: [`Độ dài từ mã = ${len}`], result: String(len) }; }
+    },
+    {
+      id: 'basis-count', title: 'Từ mã cơ sở và số từ mã của bộ mã',
+      cue: 'Đề nói "từ mã cơ sở": hỏi tối đa bao nhiêu từ mã, hoặc cần bao nhiêu từ mã cơ sở cho N từ mã.',
+      formula: 'k từ mã cơ sở sinh tối đa 2^k từ mã; N từ mã cần k = ⌈log₂ N⌉ từ mã cơ sở',
+      match: t => /tu ma co so/.test(t) && /(toi da bao nhieu tu ma|gom (\d+) tu ma)/.test(t),
+      solve: (t, q) => {
+        const g = t.match(/gom (\d+) tu ma/);
+        if (g) { const n = exNum(g[1]); const k = exLog2Ceil(n); return { steps: [`N = ${n}`, `2^${k - 1} = ${2 ** (k - 1)} < ${n} ≤ 2^${k} = ${2 ** k}`], result: String(k) }; }
+        const k = (String(q.question).match(/[01]{3,}/g) || []).length;
+        return k ? { steps: [`Có ${k} từ mã cơ sở`, `2^${k} = ${2 ** k} tổ hợp XOR`], result: String(2 ** k) } : null;
+      }
+    },
+    {
+      id: 'sample-count', title: 'Số giá trị mẫu khi lấy mẫu trên [a, b]',
+      cue: 'Đề cho khoảng thời gian [a, b] và bước (giá trị) lấy mẫu h, hỏi "bao nhiêu giá trị mẫu".',
+      formula: 'Số mẫu = (b − a) / h + 1 (tính cả hai đầu mút)',
+      match: t => /\[(-?[\d.]+),\s*(-?[\d.]+)\]/.test(t) && /lay mau la ([\d.]+)/.test(t) && /gia tri mau/.test(t),
+      solve: t => { const r = t.match(/\[(-?[\d.]+),\s*(-?[\d.]+)\]/); const a = exNum(r[1]), b = exNum(r[2]); const h = exNum(t.match(/lay mau la ([\d.]+)/)[1]); const n = Math.floor((b - a) / h + 1e-9) + 1; return { steps: [`(${exFmt(b)} − (${exFmt(a)})) / ${exFmt(h)} = ${exFmt((b - a) / h)}`, `Cộng 1 cho điểm đầu: ${n} mẫu`], result: String(n) }; }
+    },
+    {
+      id: 'pcm-amplitudes', title: 'PCM: số giá trị biên độ và số bit sau lượng tử',
+      cue: 'Đề PCM có tín hiệu f(t) trong hình, khoảng [a, b], bước lấy mẫu; hỏi số giá trị biên độ, hoặc có thêm bước lượng tử và hỏi số bit.',
+      formula: 'Lấy mẫu t = a, a+h, ..., b; tính f(t); (nếu có bước lượng tử Δ thì làm tròn về bội gần nhất của Δ); đếm giá trị khác nhau = L; số bit = ⌈log₂ L⌉',
+      match: t => /pcm/.test(t) && /f\(t\)/.test(t) && /\[(-?[\d.]+),\s*(-?[\d.]+)\]/.test(t) && /(gia tri bien do|bao nhieu bit)/.test(t),
+      solve: t => {
+        const r = t.match(/\[(-?[\d.]+),\s*(-?[\d.]+)\]/); const a = exNum(r[1]), b = exNum(r[2]); const h = exNum(t.match(/lay mau la ([\d.]+)/)[1]);
+        const qm = t.match(/buoc luong tu la ([\d.]+)/); const step = qm ? exNum(qm[1]) : 0;
+        const ts = exSamples(a, b, h); const vals = ts.map(x => Math.round(exPcmF(x) * 1e6) / 1e6);
+        const used = step ? vals.map(v => exQuant(v, step)) : vals; const distinct = [...new Set(used)].sort((x, y) => y - x);
+        const steps = [`Theo hình: f(t) = 0.2t² − 0.2t + 1`, `Mẫu t: ${ts.map(exFmt).join(', ')}`, `f(t): ${vals.map(exFmt).join(', ')}`];
+        if (step) steps.push(`Làm tròn về bội của ${exFmt(step)}: ${used.map(exFmt).join(', ')}`);
+        steps.push(`Giá trị khác nhau (${distinct.length}): ${distinct.map(exFmt).join(', ')}`);
+        if (/bao nhieu bit/.test(t)) { const k = exLog2Ceil(distinct.length); steps.push(`⌈log₂ ${distinct.length}⌉ = ${k} bit`); return { steps, result: String(k) }; }
+        return { steps, result: String(distinct.length) };
+      }
+    },
+    {
+      id: 'sample-sequence', title: 'Các thời điểm cần lấy mẫu',
+      cue: 'Đề cho chu kỳ lấy mẫu T và điểm bắt đầu s, chọn các giá trị cần lấy mẫu.',
+      formula: 'Lấy mẫu tại s, s + T, s + 2T, ...',
+      match: t => /chu ki lay mau la ([\d.]+)[^?]*bat dau lay mau tu (-?[\d.]+)/.test(t),
+      solve: (t, q) => { const m = t.match(/chu ki lay mau la ([\d.]+)[^?]*bat dau lay mau tu (-?[\d.]+)/); const T = exNum(m[1]), s = exNum(m[2]); const ok = (q.options || []).map(o => exNum(typeof o === 'object' ? o.text : o)).filter(x => Number.isFinite(x) && x >= s && Math.abs((x - s) / T - Math.round((x - s) / T)) < 1e-9); return { steps: [`Dãy mẫu: ${s}, ${s + T}, ${s + 2 * T}, ...`], result: ok.join(' | ') }; }
+    },
+    {
+      id: 'quantize-interval', title: 'Giá trị được lượng tử về một mức',
+      cue: 'Đề hỏi các giá trị được lượng tử thành v với bước lượng tử Δ.',
+      formula: 'x được lượng tử thành v khi |x − v| ≤ Δ/2, tức x thuộc [v − Δ/2, v + Δ/2]',
+      match: t => /luong tu thanh (-?[\d.]+)[^?]*buoc luong tu la ([\d.]+)/.test(t),
+      solve: (t, q) => { const m = t.match(/luong tu thanh (-?[\d.]+)[^?]*buoc luong tu la ([\d.]+)/); const v = exNum(m[1]), d = exNum(m[2]); const lo = v - d / 2, hi = v + d / 2; const ok = (q.options || []).map(o => (typeof o === 'object' ? o.text : o)).filter(o => { const x = exNum(o); return x >= lo - 1e-5 && x <= hi + 1e-5; }); return { steps: [`Khoảng [${exFmt(lo)}, ${exFmt(hi)}]`], result: ok.join(' | ') }; }
+    },
+    {
+      id: 'linear-quant', title: 'Lượng tử tín hiệu tuyến tính y = a·x + b',
+      cue: 'Đề cho y = a*x + b trên khoảng mở (m; n), bước lượng tử, hỏi giá trị lớn nhất hoặc nhỏ nhất sau lượng tử.',
+      formula: 'Xét x nguyên trong khoảng mở, tính y ở hai đầu, làm tròn về bội gần nhất của bước lượng tử',
+      match: t => /y = (-?[\d.]+)\*x\s*([+-])\s*([\d.]+)/.test(t) && /\((-?\d+);\s*(-?\d+)\)/.test(t) && /(lon nhat|nho nhat)/.test(t),
+      solve: t => {
+        const m = t.match(/y = (-?[\d.]+)\*x\s*([+-])\s*([\d.]+)/); const a = exNum(m[1]), b = (m[2] === '-' ? -1 : 1) * exNum(m[3]);
+        const r = t.match(/\((-?\d+);\s*(-?\d+)\)/); const x1 = exNum(r[1]) + 1, x2 = exNum(r[2]) - 1; const step = exNum((t.match(/buoc luong tu bang ([\d.]+)/) || [0, 1])[1]);
+        const y1 = a * x1 + b, y2 = a * x2 + b; const want = /lon nhat/.test(t) ? Math.max(y1, y2) : Math.min(y1, y2);
+        return { steps: [`x nguyên từ ${x1} đến ${x2}`, `y(${x1}) = ${exFmt(y1)}, y(${x2}) = ${exFmt(y2)}`, `${/lon nhat/.test(t) ? 'Lớn nhất' : 'Nhỏ nhất'} ${exFmt(want)} làm tròn về bội ${exFmt(step)}: ${exFmt(exQuant(want, step))}`], result: exFmt(exQuant(want, step)) };
+      }
+    },
+    {
+      id: 'duplex-exchange', title: 'Số lần phát tin khi hai trạm trao đổi',
+      cue: 'Đề cho số gói của A và B và chế độ đơn công, bán song công hoặc song công (và bên khởi phát).',
+      formula: 'Đơn công: số gói của bên được phép phát. Song công: lần phát = max(A, B), số gói truyền = 2·max(A, B). Bán song công: hai bên phát luân phiên, bên hết dữ liệu vẫn gửi gói trả lời: 2·max(A, B), trừ 1 nếu bên khởi phát là bên nhiều gói hơn.',
+      match: t => /(don cong|ban song cong|song cong)/.test(t) && /(\d+) goi[^?]*?(\d+) goi/.test(t) && /(lan (phat|truyen)|goi tin duoc truyen)/.test(t),
+      solve: t => {
+        let A = null, B = null;
+        const both = t.match(/\ba va b deu co (\d+) goi/);
+        if (both) { A = B = exNum(both[1]); }
+        for (const x of t.matchAll(/\b(a|b) co (\d+) goi/g)) { if (x[1] === 'a' && A == null) A = exNum(x[2]); if (x[1] === 'b' && B == null) B = exNum(x[2]); }
+        if (A == null || B == null) { const ns = (t.match(/\d+(?= goi)/g) || []).map(exNum); [A, B] = [A ?? ns[0], B ?? ns[1]]; }
+        if (!Number.isFinite(A) || !Number.isFinite(B)) return null;
+        const mx = Math.max(A, B);
+        if (/don cong/.test(t)) { const fromB = /(don cong (tu )?(khoi phat )?tu b|tu b toi a|tu b den a)/.test(t); const r = fromB ? B : A; return { steps: [`Đơn công từ ${fromB ? 'B' : 'A'}: chỉ bên này phát`, `Số lần = ${r}`], result: String(r) }; }
+        if (/ban song cong/.test(t)) {
+          const starter = /khoi phat tu b/.test(t) ? 'B' : 'A'; const sv = starter === 'A' ? A : B, ov = starter === 'A' ? B : A;
+          const r = 2 * mx - (sv > ov ? 1 : 0);
+          return { steps: [`A = ${A}, B = ${B}, khởi phát từ ${starter}`, `Phát luân phiên, bên hết gói gửi gói trả lời: 2 × ${mx} = ${2 * mx}`, sv > ov ? `Bên khởi phát có nhiều gói hơn nên lượt cuối không cần trả lời: ${2 * mx} − 1 = ${r}` : `Bên khởi phát không nhiều gói hơn nên giữ ${r}`], result: String(r) };
+        }
+        if (/goi tin duoc truyen/.test(t)) return { steps: [`Song công: mỗi lượt hai bên cùng phát 1 gói (gói dữ liệu hoặc gói trả lời)`, `2 × max(${A}, ${B}) = ${2 * mx}`], result: String(2 * mx) };
+        return { steps: [`Song công: hai bên phát cùng lúc`, `Số lần = max(${A}, ${B}) = ${mx}`], result: String(mx) };
+      }
+    },
+    {
+      id: 'async-frame', title: 'Truyền dị bộ: số bit mỗi ký tự',
+      cue: 'Đề hỏi số bit (tối thiểu, tối đa) hoặc thời gian truyền N ký tự theo phương pháp dị bộ.',
+      formula: 'Mỗi ký tự = 1 bit start + 5 đến 8 bit dữ liệu + 0 đến 2 bit parity + 1 đến 2 bit stop. Tối thiểu 1+5+0+1 = 7, tối đa 1+8+1+2 = 12 (thường lấy dữ liệu 8 bit)',
+      match: t => /di bo/.test(t) && /(bao nhieu bit|bao (nhieu )?giay|toi thieu|toi da|bao nhieu lan truyen)/.test(t) && !/so bit parity trong mot lan truyen/.test(t),
+      solve: t => {
+        const nm = t.match(/(\d+) ky tu/); const n = nm ? exNum(nm[1]) : 1;
+        let per;
+        if (/toi thieu/.test(t)) per = 7; else if (/toi da/.test(t) && !/bang/.test(t)) per = 12;
+        else if (/parity[, ]+bit stop bang voi bit start|parity, bit stop bang/.test(t)) per = 1 + 8 + 1 + 1;
+        else if (/bang nhau va khac voi bit start/.test(t)) per = 1 + 8 + 2 + 2;
+        if (!per) return null;
+        const bits = per * n; const steps = [`Mỗi ký tự ${per} bit`, `${n} ký tự × ${per} = ${bits} bit`];
+        if (/giay/.test(t)) { const v = exNum((t.match(/van toc phat la (\d+)/) || [0, 0])[1]); if (v) { steps.push(`${bits} / ${v} = ${exFmt(bits / v)} giây`); return { steps, result: exFmt(bits / v) }; } }
+        if (/bao nhieu lan truyen/.test(t)) return { steps: [`Mỗi ký tự là một lần truyền`], result: String(n) };
+        return { steps, result: String(bits) };
+      }
+    },
+    {
+      id: 'tx-time', title: 'Thời gian phát một gói',
+      cue: 'Đề cho dung lượng gói (Byte) và tốc độ phát (bps), hỏi thời gian phát.',
+      formula: 't = (dung lượng × 8) / tốc độ (giây), nhân 1000 để ra ms',
+      match: t => /dung luong la (\d+)\s*b\b/.test(t) && /toc do phat[^?]*?(\d+)\s*bps/.test(t) && /bao nhieu ms/.test(t) && !/trao doi/.test(t),
+      solve: t => { const L = exNum(t.match(/dung luong la (\d+)\s*b\b/)[1]); const R = exNum(t.match(/toc do phat[^?]*?(\d+)\s*bps/)[1]); const ms = L * 8 / R * 1000; return { steps: [`${L} B × 8 = ${L * 8} bit`, `${L * 8} / ${R} = ${exFmt(L * 8 / R)} s = ${exFmt(ms)} ms`], result: exFmt(ms) }; }
+    }
+  ];
+
+  // Dạng nhận diện bằng kiến thức (đọc hình mã đường, mô hình OSI...): không tính số nhưng có quy tắc nhận diện.
+  const EXPLAIN_TIPS = [
+    { id: 'line-code', title: 'Nhận diện mã đường', match: t => /ma duong|tu ma nhi phan duoc bieu dien theo ma duong|doc tu ma tai vi tri/.test(t),
+      cue: 'Đề có hình dạng sóng hoặc hỏi tên loại mã đường.',
+      formula: 'Unipolar: 1 = +V, 0 = 0. Polar (NRZ): 1 = +V, 0 = −V. Bipolar/AMI: 0 = 0, các bit 1 đảo dấu luân phiên +V, −V. Manchester: mỗi bit có chuyển mức ở giữa chu kỳ (trở về giữa nửa chu kỳ). HDB3: như AMI nhưng thay 4 bit 0 liên tiếp bằng 000V hoặc B00V.' },
+    { id: 'osi', title: 'Mô hình OSI', match: t => /tang (\d)|mo hinh osi|mo hinh truyen dan/.test(t),
+      cue: 'Đề hỏi đơn vị dữ liệu hoặc chức năng của một tầng.',
+      formula: 'Tầng 1 Vật lý: bit (Transmission). Tầng 2 Liên kết: Frame. Tầng 3 Mạng: Packet. Tầng 4 Giao vận: Segment. Tầng 7 Ứng dụng: dữ liệu người dùng (Data).' },
+    { id: 'nyquist', title: 'Định lý lấy mẫu', match: t => /shan+on|nyquist|tan so lay mau/.test(t),
+      cue: 'Đề hỏi điều kiện tần số lấy mẫu.',
+      formula: 'Tần số lấy mẫu f_s ≥ 2 · f_max (gấp đôi tần số cao nhất của tín hiệu).' },
+    { id: 'delay', title: 'Các loại trễ', match: t => /tre (truyen dan|thu phat|do dong bo)|thoi gian trao doi/.test(t),
+      cue: 'Đề hỏi trễ truyền dẫn, trễ thu phát hoặc thời gian trao đổi.',
+      formula: 'Trễ truyền dẫn phụ thuộc khoảng cách và vận tốc lan truyền. Trễ thu phát phụ thuộc tốc độ phát, tốc độ thu và dung lượng. Không có trễ thì tổng thời gian trao đổi bằng 0.' },
+    { id: 'exchange-time', title: 'Thời gian A và B trao đổi xong dữ liệu (theo hình)', match: t => /trao doi xong du lieu|thoi gian de a va b trao doi/.test(t),
+      cue: 'Đề cho dung lượng gói, tốc độ phát, thời gian xử lý mỗi gói và hình mô tả số gói, khoảng cách.',
+      formula: 'Mỗi chiều: T = T_đồng bộ + T_truyền dẫn + T_xử lý, với T_đồng bộ = tổng số bit / tốc độ phát, T_truyền dẫn = khoảng cách / vận tốc lan truyền, T_xử lý = số gói × thời gian xử lý một gói. Song công: T = max(T_A→B, T_B→A). Bán song công: cộng hai chiều.' },
+    { id: 'poly-degree', title: 'Bậc của đa thức biểu diễn mã', match: t => /bac (lon nhat|be nhat|nho nhat) cua da thuc/.test(t),
+      cue: 'Đề cho từ mã dài m và hỏi bậc lớn nhất hoặc bé nhất của đa thức.',
+      formula: 'Từ mã dài m ứng với đa thức có các bậc từ 0 đến m − 1: bậc lớn nhất m − 1, bậc bé nhất 0.' },
+    { id: 'q-ary-tree', title: 'Cây mã cơ số q', match: t => /co so q/.test(t),
+      cue: 'Đề hỏi một nhánh của cây mã cơ số q chia thành bao nhiêu nhánh.',
+      formula: 'Mã cơ số q: mỗi nút chia đúng q nhánh (mã nhị phân q = 2).' }
+  ];
+
+  function explainQuestion(q) {
+    if (!q || !q.question) return null;
+    const t = exFold(q.question);
+    for (const f of EXPLAIN_FAMILIES) {
+      try {
+        if (!f.match(t)) continue;
+        const s = f.solve(t, q);
+        if (s && s.steps?.length) return { id: f.id, title: f.title, cue: f.cue, formula: f.formula, steps: s.steps, result: s.result ?? '' };
+      } catch (_) { /* dạng khớp nhưng đề lệch mẫu: bỏ qua, thử dạng khác */ }
+    }
+    const tip = EXPLAIN_TIPS.find(x => x.match(t));
+    return tip ? { id: tip.id, title: tip.title, cue: tip.cue, formula: tip.formula, steps: [], result: '' } : null;
+  }
+  const EXPLAIN_HANDBOOK = [...EXPLAIN_FAMILIES, ...EXPLAIN_TIPS].map(({ id, title, cue, formula }) => ({ id, title, cue, formula }));
+
   const api = {
     canonicalAnswer,
     formatAnswerPreview,
@@ -3728,7 +3963,9 @@
     checkUnitMagnitude,
     checkFillFormattingRisk,
     checkStructuralIntegrity,
-    findNearDuplicates
+    findNearDuplicates,
+    explainQuestion,
+    EXPLAIN_HANDBOOK
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.QuizVerifier = api;
