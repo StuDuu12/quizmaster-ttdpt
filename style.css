@@ -10462,3 +10462,58 @@ select, input, textarea { max-width: 100%; }
   .app-header .header-right { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 6px; }
   .app-header .qm-header-utils { justify-content: flex-start; }
 }
+
+/* ==========================================================================
+   MOTION LAYER v3.4.43 (tham khảo Tab pill, Segmented control, Odometer, Copy button, Spring dropdown)
+   Chỉ bật ở chế độ chuyển động Full; Lite/Off và prefers-reduced-motion tắt hết.
+   ========================================================================== */
+:root { --qm-spring: cubic-bezier(0.34, 1.4, 0.64, 1); --qm-out: cubic-bezier(0.22, 1, 0.36, 1); }
+
+/* 1) Tab pill trượt: một nền chung chạy giữa các chế độ thay vì bật tắt từng nút */
+.mode-switch.has-pill, .qm-mobile-bottom-nav.has-pill { position: relative; isolation: isolate; }
+.qm-pill-ind { position: absolute; left: 0; top: 0; width: var(--pill-w, 0px); height: var(--pill-h, 0px); transform: translate(var(--pill-x, 0px), var(--pill-y, 0px)); border-radius: var(--radius-sm); background: var(--bg-card); border: 1px solid var(--border-strong); box-shadow: var(--shadow-xs); z-index: -1; pointer-events: none; opacity: 0; }
+.has-pill > .qm-pill-ind { opacity: 1; }
+.has-pill.pill-ready > .qm-pill-ind { transition: transform 0.34s var(--qm-spring), width 0.34s var(--qm-spring), height 0.2s var(--qm-out); }
+.mode-switch.has-pill .mode-btn.active { background: transparent; border-color: transparent; box-shadow: none; }
+.qm-mobile-bottom-nav.has-pill button.active { background: transparent; }
+.qm-mobile-bottom-nav .qm-pill-ind { background: var(--primary-soft); border-color: transparent; box-shadow: none; }
+
+/* 2) Phản hồi nhấn: nút lún nhẹ rồi bật lại */
+.btn, .mode-btn, .kho-item, .page-num-btn, .qm-exam-part, .qm-mobile-bottom-nav button, .qm-version { transition-property: transform, background-color, border-color, color, box-shadow; transition-duration: 0.16s; transition-timing-function: var(--qm-out); }
+.btn:active:not(:disabled), .mode-btn:active, .kho-item:active, .page-num-btn:active, .qm-exam-part:active:not(:disabled), .qm-mobile-bottom-nav button:active { transform: scale(0.96); transition-duration: 0.08s; }
+.qm-exam-part:hover:not(:disabled) { transform: translateY(-2px); box-shadow: var(--shadow-md); }
+.qm-exam-part.is-active { transition-timing-function: var(--qm-spring); }
+
+/* 3) Thẻ câu hỏi nhấc nhẹ khi rê chuột */
+@media (hover: hover) {
+  .kho .kho-card:hover { transform: translateY(-1px); box-shadow: var(--rim-top), var(--shadow-md); }
+}
+
+/* 4) Menu thả xuống bật ra từ góc nút */
+details[open] > .qm-header-menu-panel, details[open] > .kho-more-list { animation: qmPop 0.2s var(--qm-spring) both; transform-origin: top right; }
+@keyframes qmPop { from { opacity: 0; transform: translateY(-6px) scale(0.95); } to { opacity: 1; transform: none; } }
+@media (max-width: 720px) {
+  details[open] > .qm-header-menu-panel, details[open] > .kho-more-list { animation-name: qmSheet; transform-origin: bottom center; }
+  @keyframes qmSheet { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+}
+
+/* 5) Nút chép: đổi sang trạng thái đã chép */
+.is-copied { color: var(--success, #059669) !important; border-color: var(--success, #059669) !important; }
+.is-copied::after { content: " \2713"; font-weight: 700; }
+
+/* 6) Số đếm lăn lên khi đổi giá trị (kiểu Odometer) */
+.qm-count-bump { display: inline-block; animation: qmBump 0.32s var(--qm-spring) both; }
+@keyframes qmBump { from { opacity: 0.2; transform: translateY(45%); } to { opacity: 1; transform: none; } }
+
+/* 7) Tắt khi người dùng chọn giảm chuyển động */
+@media (prefers-reduced-motion: reduce) {
+  .has-pill.pill-ready > .qm-pill-ind, .btn, .mode-btn, .kho-item, .page-num-btn, .qm-exam-part, .qm-mobile-bottom-nav button { transition: none !important; }
+  details[open] > .qm-header-menu-panel, details[open] > .kho-more-list, .qm-count-bump { animation: none !important; }
+  .btn:active, .mode-btn:active, .kho-item:active, .qm-exam-part:hover { transform: none !important; }
+}
+[data-motion="lite"] .has-pill.pill-ready > .qm-pill-ind, [data-motion="off"] .has-pill.pill-ready > .qm-pill-ind { transition: none; }
+[data-motion="lite"] details[open] > .qm-header-menu-panel, [data-motion="off"] details[open] > .qm-header-menu-panel,
+[data-motion="lite"] details[open] > .kho-more-list, [data-motion="off"] details[open] > .kho-more-list,
+[data-motion="lite"] .qm-count-bump, [data-motion="off"] .qm-count-bump { animation: none; }
+[data-motion="off"] .btn, [data-motion="off"] .mode-btn, [data-motion="off"] .kho-item, [data-motion="off"] .qm-exam-part { transition: none; }
+[data-motion="off"] .kho .kho-card:hover { transform: none; }

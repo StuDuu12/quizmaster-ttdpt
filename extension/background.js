@@ -1108,8 +1108,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.42';
-      return { ok: true, runnerApiVersion: '3.4.42', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.43';
+      return { ok: true, runnerApiVersion: '3.4.43', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 
@@ -1155,8 +1155,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.42';
-      return { ok: true, runnerApiVersion: '3.4.42', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.43';
+      return { ok: true, runnerApiVersion: '3.4.43', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 

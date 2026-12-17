@@ -6421,6 +6421,9 @@
 
   /* --- In-App What's New Changelog Modal --- */
   const CHANGELOG_ENTRIES = {
+    '3.4.43': [
+      { group: 'Lop chuyen dong moi cho giao dien', items: ['Tab pill: nen chung truot muot giua cac che do tren thanh dau trang va thanh dieu huong duoi tren dien thoai', 'Nut lun nhe khi nhan, the cau hoi va the phan thi nang len khi re chuot, menu tha xuong bat ra tu goc nut', 'So dem lan len khi doi gia tri, nut Chep doi sang trang thai Da chep', 'Tat hoan toan khi chon che do chuyen dong Lite/Off hoac he thong yeu cau giam chuyen dong'] }
+    ],
     '3.4.42': [
       { group: 'Sua responsive khi thu hep cua so', items: ['Thanh dau trang khong con chong lan o do rong 720-1360px: cac che do xuong hang rieng, an goi y phim tat va so dem khi chat; extension (6 che do) xuong hang som hon ban web (4 che do)', 'Thanh tien ich tren dien thoai can trai, tu xuong dong; da do lai o 320, 360, 420, 600, 740, 860, 1000, 1100, 1200, 1340px'] }
     ],
@@ -6446,7 +6449,7 @@
       { group: 'O nhap ma moi 6 so ngay trong panel Dong bo nhom', items: ['Them o Co ma moi tu may khac trong panel Dong bo nhom (extension va ban deploy): nhap 6 so, ma nhom hoac dan lien ket moi roi bam Tham gia, ke ca khi may dang o che do chu Kho', 'Dong trang thai dong bo hien them may chu Supabase dang dung va canh bao khi may chu chua co cau nao, de phat hien may bi tro sai du an'] }
     ],
     '3.4.34': [
-      { group: 'Hien thi phien ban tren dau trang', items: ['Huy hieu phien ban (vd v3.4.42) canh logo: extension doc tu manifest (ban dang thuc su chay), web ghi ro la Web; bam vao de xem Co gi moi'] }
+      { group: 'Hien thi phien ban tren dau trang', items: ['Huy hieu phien ban (vd v3.4.43) canh logo: extension doc tu manifest (ban dang thuc su chay), web ghi ro la Web; bam vao de xem Co gi moi'] }
     ],
     '3.4.33': [
       { group: 'Ma moi 6 so va QR dung duoc tren may chua cau hinh', items: ['QR va nut Chep lien ket moi gio kem dia chi may chu Supabase va khoa publishable (khong kem ma nhom): may moi quet QR hoac dan lien ket vao o Nhap ma so la vao duoc Kho cua ban, khong can file cau hinh', 'Man hinh Nhap ma so cung hien trong extension khi chua ket noi; o nhap nhan ma 6 so, ma nhom hoac ca lien ket moi', 'Lien ket moi co may chu khac may hien tai se hoi xac nhan truoc khi doi, va may chu tu lien ket thang cau hinh dung san', 'Ma 6 so chi vao duoc khi may chu Kho (may ban) dang mo QuizMaster de phat ma'] }
@@ -6602,10 +6605,10 @@
 
   let activeChangelog = null;
 
-  function openChangelogModal(version = '3.4.42', opts = {}) {
+  function openChangelogModal(version = '3.4.43', opts = {}) {
     if (!hasDom()) return null;
     if (activeChangelog) activeChangelog.close();
-    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.42'];
+    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.43'];
 
     const backdrop = document.createElement('div');
     backdrop.className = 'qm-modal-backdrop';
