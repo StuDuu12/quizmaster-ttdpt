@@ -10429,3 +10429,36 @@ select, input, textarea { max-width: 100%; }
 .qm-exam-part:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .qm-exam-parts[hidden] { display: none; }
 @media (max-width: 900px) { .qm-exam-parts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ==========================================================================
+   RESPONSIVE v3.4.42: thanh đầu trang không chồng lấn khi thu hẹp cửa sổ (720-1320px)
+   ========================================================================== */
+@media (max-width: 1320px) {
+  .qm-kbd { display: none; }
+  #btn-cmd-palette::after { content: "Lệnh"; }
+  .app-header .mode-count { display: none; }
+  .app-header .mode-btn { padding: 0 10px; }
+}
+@media (min-width: 721px) and (max-width: 1100px) {
+  .app-header { display: grid; grid-template-columns: auto minmax(0, 1fr); height: auto; padding: 8px 16px; gap: 8px 12px; align-items: center; }
+  .app-header .header-left { grid-column: 1; grid-row: 1; min-width: 0; }
+  .app-header .header-right { grid-column: 2; grid-row: 1; min-width: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+  .app-header .qm-header-utils { flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+  .app-header .header-center { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
+  .app-header .mode-switch { display: flex; width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .app-header .mode-switch::-webkit-scrollbar { display: none; }
+  .app-header .mode-btn { flex: 1 0 auto; justify-content: center; white-space: nowrap; }
+}
+/* Extension có đủ 6 chế độ nên cần xuống hàng sớm hơn bản web (4 chế độ) */
+@media (min-width: 1101px) and (max-width: 1360px) {
+  body:not([data-env="web"]) .app-header { display: grid; grid-template-columns: auto minmax(0, 1fr); height: auto; padding: 8px 16px; gap: 8px 12px; align-items: center; }
+  body:not([data-env="web"]) .app-header .header-left { grid-column: 1; grid-row: 1; min-width: 0; }
+  body:not([data-env="web"]) .app-header .header-right { grid-column: 2; grid-row: 1; min-width: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+  body:not([data-env="web"]) .app-header .header-center { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
+  body:not([data-env="web"]) .app-header .mode-switch { display: flex; width: 100%; }
+  body:not([data-env="web"]) .app-header .mode-btn { flex: 1 1 auto; justify-content: center; white-space: nowrap; }
+}
+@media (max-width: 720px) {
+  .app-header .header-right { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 6px; }
+  .app-header .qm-header-utils { justify-content: flex-start; }
+}
