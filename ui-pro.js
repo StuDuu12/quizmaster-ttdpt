@@ -3029,9 +3029,10 @@
           } else if (type === 'sequences' && d.value.order?.length) {
             isCorrect = Array.isArray(userAns) && userAns.length === d.value.order.length &&
               d.value.order.every((s, idx) => fold(s) === fold(userAns[idx]));
-          } else if (type === 'match' && d.value.pairs?.length && userAns && typeof userAns === 'object') {
+          } else if (type === 'match' && d.value.pairs?.length) {
+            // Câu nối bỏ trống tính là sai (trước đây bị loại khỏi mẫu số làm điểm cao giả).
             const remap = q._matchKeyRemap || {};
-            isCorrect = d.value.pairs.every(p => {
+            isCorrect = !!(userAns && typeof userAns === 'object') && d.value.pairs.every(p => {
               const expKey = remap[String(p.b)] || String(p.b);
               return String(userAns[p.a]) === String(expKey);
             });
@@ -6420,6 +6421,9 @@
 
   /* --- In-App What's New Changelog Modal --- */
   const CHANGELOG_ENTRIES = {
+    '3.4.41': [
+      { group: 'Thi thu 4 phan va Ctrl+F khong loc danh sach', items: ['Trang Thi thu co 4 phan: 3 chu de (Tong quan, Xu ly du lieu, Xu ly du lieu BT) va Tong hop toan bo; moi phan thi toan bo cau cua phan do, nop de xem so cau dung roi Lam lai de nay hoac De moi ngau nhien de lam tiep lien tuc', 'Them cau hinh Toan bo Kho (30 giay moi cau); cau noi bo trong gio tinh la sai thay vi bi loai khoi diem (truoc day diem cao gia)', 'Ctrl+F chi tim va to sang, khong loc danh sach Kho nua: giu nguyen phan trang, Enter nhay giua cac ket qua o moi trang'] }
+    ],
     '3.4.40': [
       { group: 'Het dem doi cau hoi trong Kho', items: ['Ban ghi khong co nguon (sourceUrl) nhung cung questionId va cung noi dung voi ban da co nguon gio duoc gop thanh mot cau thay vi dem them (do may cu hoac nhap JSON day khoa id:N len nhom)', 'Cau cung questionId nhung khac noi dung van giu rieng'] }
     ],
@@ -6439,7 +6443,7 @@
       { group: 'O nhap ma moi 6 so ngay trong panel Dong bo nhom', items: ['Them o Co ma moi tu may khac trong panel Dong bo nhom (extension va ban deploy): nhap 6 so, ma nhom hoac dan lien ket moi roi bam Tham gia, ke ca khi may dang o che do chu Kho', 'Dong trang thai dong bo hien them may chu Supabase dang dung va canh bao khi may chu chua co cau nao, de phat hien may bi tro sai du an'] }
     ],
     '3.4.34': [
-      { group: 'Hien thi phien ban tren dau trang', items: ['Huy hieu phien ban (vd v3.4.40) canh logo: extension doc tu manifest (ban dang thuc su chay), web ghi ro la Web; bam vao de xem Co gi moi'] }
+      { group: 'Hien thi phien ban tren dau trang', items: ['Huy hieu phien ban (vd v3.4.41) canh logo: extension doc tu manifest (ban dang thuc su chay), web ghi ro la Web; bam vao de xem Co gi moi'] }
     ],
     '3.4.33': [
       { group: 'Ma moi 6 so va QR dung duoc tren may chua cau hinh', items: ['QR va nut Chep lien ket moi gio kem dia chi may chu Supabase va khoa publishable (khong kem ma nhom): may moi quet QR hoac dan lien ket vao o Nhap ma so la vao duoc Kho cua ban, khong can file cau hinh', 'Man hinh Nhap ma so cung hien trong extension khi chua ket noi; o nhap nhan ma 6 so, ma nhom hoac ca lien ket moi', 'Lien ket moi co may chu khac may hien tai se hoi xac nhan truoc khi doi, va may chu tu lien ket thang cau hinh dung san', 'Ma 6 so chi vao duoc khi may chu Kho (may ban) dang mo QuizMaster de phat ma'] }
@@ -6595,10 +6599,10 @@
 
   let activeChangelog = null;
 
-  function openChangelogModal(version = '3.4.40', opts = {}) {
+  function openChangelogModal(version = '3.4.41', opts = {}) {
     if (!hasDom()) return null;
     if (activeChangelog) activeChangelog.close();
-    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.40'];
+    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.41'];
 
     const backdrop = document.createElement('div');
     backdrop.className = 'qm-modal-backdrop';

@@ -19,7 +19,7 @@
         </span>
         <div class="logo-text">
           <h1>QuizMaster</h1>
-          <button type="button" class="qm-version" id="app-version" translate="no" title="Phiên bản đang chạy. Bấm để xem Có gì mới.">v3.4.40</button>
+          <button type="button" class="qm-version" id="app-version" translate="no" title="Phiên bản đang chạy. Bấm để xem Có gì mới.">v3.4.41</button>
           <select id="header-course-select" class="filter-select" aria-label="Chọn học phần" title="Chuyển nhanh học phần">
             <option value="ttdpt">Truyền thông đa phương tiện</option>
             <option value="__new__">+ Tạo học phần mới...</option>
@@ -117,7 +117,7 @@
               <div class="qm-menu-sep"></div>
               <button type="button" class="qm-menu-item" id="btn-header-shortcuts"><span>Phím tắt bàn phím</span><kbd class="qm-kbd">?</kbd></button>
               <button type="button" class="qm-menu-item" id="btn-header-onboarding"><span>Hướng dẫn nhanh 4 bước</span></button>
-              <button type="button" class="qm-menu-item" id="btn-header-changelog"><span>Có gì mới (v3.4.40)</span></button>
+              <button type="button" class="qm-menu-item" id="btn-header-changelog"><span>Có gì mới (v3.4.41)</span></button>
             </div>
           </div>
         </details>
@@ -158,6 +158,7 @@
           </label>
           <span id="practice-fsrs-stats" class="qm-mono"></span>
         </div>
+        <div id="exam-parts" class="qm-exam-parts" role="group" aria-label="Chọn phần thi" hidden></div>
         <div id="exam-mode-controls" class="qm-session-controls hidden" hidden>
           <label class="qm-inline-field">
             <span>Chủ đề thi:</span>
@@ -170,6 +171,7 @@
             <select id="exam-sim-preset" class="filter-select">
               <option value="lms">Mô phỏng learning2ne1 (10 câu / 5 phút / Đạt 80%)</option>
               <option value="extended">Đề mở rộng (10 câu / 15 phút)</option>
+              <option value="full">Toàn bộ Kho (tất cả câu, 30 giây/câu)</option>
             </select>
           </label>
           <button type="button" class="btn btn-primary" id="btn-start-exam-sim">Bắt đầu lượt thi</button>

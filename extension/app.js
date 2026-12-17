@@ -24,6 +24,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   let lastLockedKey = null;
   // Câu vừa sửa (chưa chốt) ở lại tab đang xem dù không còn khớp bộ lọc; xóa khi người dùng tự đổi bộ lọc.
   const stickyKeys = new Set();
+  // Ctrl+F chỉ tìm và tô sáng, không lọc danh sách: giữ nguyên phân trang và các câu khác.
+  let finderQuery = '';
+  let finderHitKeys = [];
   function draftSemanticSig(d) {
     if (!d || d.deleted) return 'EMPTY';
     return JSON.stringify({
@@ -144,7 +147,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     let swReloaded = false;
     const reloadOnSwUpdate = ver => {
       if (swReloaded) return;
-      const tag = String(ver || 'v3.4.40');
+      const tag = String(ver || 'v3.4.41');
       try {
         if (sessionStorage.getItem('qm_sw_reloaded') === tag) return;
         sessionStorage.setItem('qm_sw_reloaded', tag);
@@ -153,7 +156,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       location.reload();
     };
     navigator.serviceWorker.addEventListener?.('controllerchange', () => {
-      if (hadController) reloadOnSwUpdate('v3.4.40');
+      if (hadController) reloadOnSwUpdate('v3.4.41');
     });
     navigator.serviceWorker.addEventListener?.('message', ev => {
       if (ev.data?.type === 'QUIZMASTER_SW_UPDATED') reloadOnSwUpdate(ev.data.version);
@@ -628,6 +631,37 @@ document.addEventListener("DOMContentLoaded", async () => {
     sel.value = items.some(t => t.key === prev) ? prev : 'all';
   }
 
+  // Trang Thi thử gồm 4 phần: 3 chủ đề (31, 34, 45) và Tổng hợp toàn bộ; mỗi phần thi toàn bộ câu của phần đó.
+  const EXAM_PART_BITS = ['31', '34', '45'];
+  function examPartPool(key) {
+    const all = inventory.all.length ? inventory.all : getStudyPool();
+    return key === 'all' ? all : all.filter(q => (Q.topicKeyOf(q) || '').endsWith(`:${key}`));
+  }
+  function renderExamParts() {
+    const box = document.getElementById('exam-parts');
+    if (!box) return;
+    const cur = document.getElementById('exam-topic-select')?.value || 'all';
+    const full = document.getElementById('exam-sim-preset')?.value === 'full';
+    const activeKey = !full ? '' : (cur === 'all' ? 'all' : (EXAM_PART_BITS.find(b => cur.endsWith(`:${b}`) || cur === b) || ''));
+    const parts = EXAM_PART_BITS.map(bit => {
+      const qs = examPartPool(bit);
+      return { key: bit, label: qs[0] ? topicName(qs[0]) : (topicNames[`learning2ne1.com:${bit}`] || `Chủ đề ${bit}`), n: qs.length };
+    });
+    parts.push({ key: 'all', label: 'Tổng hợp toàn bộ', n: examPartPool('all').length });
+    box.innerHTML = parts.map(p => `<button type="button" class="qm-exam-part${activeKey === p.key ? ' is-active' : ''}" data-exam-part="${escapeHtml(p.key)}" aria-pressed="${activeKey === p.key}"${p.n ? '' : ' disabled'}><b>${escapeHtml(p.label)}</b><span>${p.n} câu${p.key === 'all' ? '' : ' · thi cả chủ đề'}</span></button>`).join('');
+  }
+  function startExamPart(key) {
+    const sel = document.getElementById('exam-topic-select'), preset = document.getElementById('exam-sim-preset');
+    if (!sel || !preset || !examPartPool(key).length) return;
+    const opt = key === 'all' ? 'all' : [...sel.options].map(o => o.value).find(v => v.endsWith(`:${key}`) || v === key);
+    if (!opt) return;
+    sel.value = opt;
+    preset.value = 'full';
+    startNewQuiz();
+    startModeTimer();
+    renderExamParts();
+  }
+
   function updateExamHistorySummary() {
     const el = document.getElementById('exam-history-summary');
     if (!el || !UI?.examHistory) return;
@@ -802,10 +836,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (currentMode === 'exam' && UI?.buildExamSession) {
       const topicKey = document.getElementById('exam-topic-select')?.value || 'all';
       const preset = document.getElementById('exam-sim-preset')?.value || 'lms';
-      activeExamDurationSec = preset === 'extended' ? 15 * 60 : 5 * 60;
-      activeExamSession = UI.buildExamSession(pool, {
+      // "full": toàn bộ Kho (kể cả câu chưa có đáp án, không chấm được), 30 giây/câu; nộp để xem số câu đúng rồi "Đề mới ngẫu nhiên" hoặc "Làm lại đề này" để làm tiếp.
+      const full = preset === 'full';
+      const examPool = full && inventory.all.length ? inventory.all : pool;
+      activeExamDurationSec = full ? Math.max(5 * 60, examPool.length * 30) : preset === 'extended' ? 15 * 60 : 5 * 60;
+      activeExamSession = UI.buildExamSession(examPool, {
         topicKey,
-        count: 10,
+        count: full ? examPool.length : 10,
         durationSec: activeExamDurationSec,
         passPct: 80,
         topicNames
@@ -1708,10 +1745,14 @@ document.addEventListener("DOMContentLoaded", async () => {
       else { startNewQuiz(); startModeTimer(); }
     });
     document.getElementById('exam-topic-select')?.addEventListener('change', () => {
-      if (currentMode === 'exam') { startNewQuiz(); startModeTimer(); }
+      if (currentMode === 'exam') { startNewQuiz(); startModeTimer(); renderExamParts(); }
     });
     document.getElementById('exam-sim-preset')?.addEventListener('change', () => {
-      if (currentMode === 'exam') { startNewQuiz(); startModeTimer(); }
+      if (currentMode === 'exam') { startNewQuiz(); startModeTimer(); renderExamParts(); }
+    });
+    document.getElementById('exam-parts')?.addEventListener('click', e => {
+      const b = e.target.closest('[data-exam-part]');
+      if (b && !b.disabled) startExamPart(b.dataset.examPart);
     });
     document.querySelectorAll('[data-fsrs-quality]').forEach(btn => {
       btn.addEventListener('click', () => rateCurrentFsrs(Number(btn.dataset.fsrsQuality)));
@@ -2085,6 +2126,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       const eCtrl = document.getElementById('exam-mode-controls');
       if (pCtrl) { pCtrl.hidden = false; pCtrl.classList.remove('hidden'); }
       if (eCtrl) { eCtrl.hidden = true; eCtrl.classList.add('hidden'); }
+      const xParts = document.getElementById('exam-parts'); if (xParts) xParts.hidden = true;
       startNewQuiz();
       switchView("quiz");
       startModeTimer();
@@ -2095,7 +2137,9 @@ document.addEventListener("DOMContentLoaded", async () => {
       const eCtrl = document.getElementById('exam-mode-controls');
       if (pCtrl) { pCtrl.hidden = true; pCtrl.classList.add('hidden'); }
       if (eCtrl) { eCtrl.hidden = false; eCtrl.classList.remove('hidden'); }
+      const xParts2 = document.getElementById('exam-parts'); if (xParts2) xParts2.hidden = false;
       populateExamTopics();
+      renderExamParts();
       updateExamHistorySummary();
       startNewQuiz();
       switchView("quiz");
@@ -2332,8 +2376,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     return out;
   }
 
-  function getFilteredBank() {
-    const query = (document.getElementById('bank-search-box')?.value || '').trim();
+  function getFilteredBank(opts = {}) {
+    const query = (opts.query !== undefined ? String(opts.query) : (document.getElementById('bank-search-box')?.value || '')).trim();
     const scope = document.getElementById('bank-search-scope')?.value || 'all';
     const type = document.getElementById('bank-type-filter')?.value || 'ALL';
     const status = document.getElementById('bank-status-filter')?.value || 'all';
@@ -4121,7 +4165,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     const inDeleted = document.getElementById('kho-status-filter')?.value === 'deleted';
     const curQueryVal = (document.getElementById('bank-search-box')?.value || '').trim();
-    const highlightTerms = extractHighlightTerms(curQueryVal);
+    const highlightTerms = extractHighlightTerms(curQueryVal || finderQuery);
     const numEl = oldEl.querySelector('.kho-num');
     const cardIdxNum = Number(numEl?.textContent) || 1;
     const famById = new Map((khoFamilies?.families || []).map(f => [f.id, f]));
@@ -4314,7 +4358,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const stateLabel = { none: 'Chưa có đáp án', draft: 'Đáp án tạm', locked: 'Đã chốt' };
     const pageSlice = filtered.slice((bankPage - 1) * pageSize, bankPage * pageSize);
     const inDeleted = document.getElementById('kho-status-filter').value === 'deleted';
-    const highlightTerms = extractHighlightTerms(curQueryVal);
+    const highlightTerms = extractHighlightTerms(curQueryVal || finderQuery);
     const sortOrderNow = document.getElementById('bank-sort-order')?.value || 'newest';
 
     const renderSingleCard = (q, i) => buildSingleCardHtml(q, (bankPage - 1) * pageSize + i + 1, { inDeleted, famById, anomalyKeySet, highlightTerms });
@@ -6932,7 +6976,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       { category: 'Công cụ', title: 'Xem Thống kê độ phủ, 417-Tile & Kế hoạch thi', subtitle: 'Độ phủ chủ đề, đồng thuận AI, bản đồ 417 câu', run: () => openAnalyticsDashboard() },
       { category: 'Công cụ', title: 'Kiểm tra sức khỏe & Sao lưu 5 mốc (SHA-256)', subtitle: 'Supabase, Telemetry, bộ nhớ ảnh, khôi phục nhanh', run: () => openHealthBackupModal() },
       { category: 'Công cụ', title: 'Mở Hướng dẫn nhanh 4 bước (Onboarding)', run: () => UI?.openOnboardingModal?.() },
-      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.40', run: () => UI?.openChangelogModal?.('3.4.40') },
+      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.41', run: () => UI?.openChangelogModal?.('3.4.41') },
       { category: 'Công cụ', title: 'Thu gọn / mở rộng thanh bộ lọc bên trái', shortcut: '[', run: () => UI?.display?.toggleSidebar?.() },
       { category: 'Công cụ', title: 'Đổi giao diện Sáng / Tối / Giấy ấm', subtitle: `Hiện tại: ${UI?.theme?.label?.() || 'Sáng'}`, run: () => UI?.theme?.cycle?.() },
       { category: 'Công cụ', title: 'Đổi mật độ thẻ: Thoáng / Gọn', subtitle: `Hiện tại: ${UI?.display?.get?.().density === 'compact' ? 'Gọn' : 'Thoáng'}`, run: () => UI?.display?.setDensity?.(UI.display.get().density === 'compact' ? 'comfortable' : 'compact') },
@@ -7191,15 +7235,15 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById('btn-header-projector')?.addEventListener('click', () => { closeTools(); openProjectorForKho(); });
     document.getElementById('btn-header-shortcuts')?.addEventListener('click', () => { closeTools(); UI.openShortcutsModal(); });
     document.getElementById('btn-header-onboarding')?.addEventListener('click', () => { closeTools(); UI.openOnboardingModal?.(); });
-    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.40'); });
+    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.41'); });
     // Huy hiệu phiên bản: extension đọc từ manifest (bản đang thật sự chạy), web dùng bản dựng.
     const verBtn = document.getElementById('app-version');
     if (verBtn) {
-      let ver = '3.4.40';
+      let ver = '3.4.41';
       try { if (extStore) ver = chrome.runtime.getManifest().version || ver; } catch {}
       verBtn.textContent = `v${ver}`;
       verBtn.title = `QuizMaster ${ver} (${extStore ? 'Extension' : 'Web'}). Bấm để xem Có gì mới.`;
-      verBtn.addEventListener('click', () => UI.openChangelogModal?.('3.4.40'));
+      verBtn.addEventListener('click', () => UI.openChangelogModal?.('3.4.41'));
     }
     document.getElementById('kho-focus-triage')?.addEventListener('click', () => openFocusTriage(0));
     document.getElementById('kho-add-question')?.addEventListener('click', () => openManualQuestionModal(null));
@@ -7333,32 +7377,40 @@ document.addEventListener("DOMContentLoaded", async () => {
     commandPalette = UI.initCommandPalette(buildCommandPaletteItems);
     document.getElementById('btn-cmd-palette')?.addEventListener('click', () => commandPalette?.open());
 
+    // Thứ tự câu đúng như đang vẽ (đã sắp xếp), dùng để biết một câu nằm ở trang nào.
+    const finderOrder = query => {
+      sortBankQuestions(document.getElementById('bank-sort-order')?.value || 'newest');
+      return sortForCompactTable(getFilteredBank(query === undefined ? {} : { query })).map(q => Q.keyOf(q));
+    };
     quickFinder = UI.initQuickFinder?.({
       isEnabled: () => currentView === 'bank',
-      getQuery: () => document.getElementById('bank-search-box')?.value || '',
+      getQuery: () => finderQuery || document.getElementById('bank-search-box')?.value || '',
       getTotalBank: () => activeBank().length,
-      getMatchCount: () => getFilteredBank().length,
+      getMatchCount: () => finderHitKeys.length,
       onSearch: query => {
-        const box = document.getElementById('bank-search-box');
-        if (box) box.value = query || '';
-        bankPage = 1;
+        finderQuery = String(query || '').trim();
+        if (finderQuery) {
+          const all = finderOrder('');
+          const hit = new Set(getFilteredBank({ query: finderQuery }).map(q => Q.keyOf(q)));
+          finderHitKeys = all.filter(k => hit.has(k));
+        } else finderHitKeys = [];
         renderBankExplorer({ animate: false });
-        return getFilteredBank().length;
+        return finderHitKeys.length;
       },
       onNavigate: (matchIdx, navOpts = {}) => {
         const gridEl = document.getElementById('bank-items-grid');
         if (!gridEl) return;
         gridEl.querySelectorAll('.is-find-current').forEach(el => el.classList.remove('is-find-current'));
-        if (matchIdx < 0) return;
-        const pageSize = bankPageSize || 20;
-        const targetPage = Math.floor(matchIdx / pageSize) + 1;
-        const localIdx = matchIdx % pageSize;
+        const key = matchIdx >= 0 ? finderHitKeys[matchIdx] : '';
+        if (!key) return;
+        const pos = finderOrder('').indexOf(key);
+        if (pos < 0) return;
+        const targetPage = Math.floor(pos / (bankPageSize || 20)) + 1;
         if (targetPage !== bankPage) {
           bankPage = targetPage;
           renderBankExplorer({ animate: false });
         }
-        const cards = [...gridEl.querySelectorAll('.kho-card[data-key], .qm-compact-row[data-key]')];
-        const targetCard = cards[localIdx] || cards[0];
+        const targetCard = [...gridEl.querySelectorAll('.kho-card[data-key], .qm-compact-row[data-key]')].find(el => el.dataset.key === key);
         if (targetCard) {
           targetCard.classList.add('is-find-current');
           if (navOpts.scroll !== false && typeof targetCard.scrollIntoView === 'function') {
@@ -7366,15 +7418,12 @@ document.addEventListener("DOMContentLoaded", async () => {
           }
         }
       },
-      onClose: ({ clearQuery } = {}) => {
+      onClose: () => {
         document.querySelectorAll('#bank-items-grid .is-find-current').forEach(el => el.classList.remove('is-find-current'));
-        if (clearQuery) {
-          const box = document.getElementById('bank-search-box');
-          if (box && box.value) {
-            box.value = '';
-            bankPage = 1;
-            renderBankExplorer({ animate: false });
-          }
+        if (finderQuery) {
+          finderQuery = '';
+          finderHitKeys = [];
+          renderBankExplorer({ animate: false });
         }
       }
     }) || null;
@@ -7619,14 +7668,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     window.addEventListener('hashchange', () => { handleHashDeepLink().catch(() => {}); });
     handleHashDeepLink().catch(() => {});
 
-    // 5. One-time What's New (v3.4.40) check
+    // 5. One-time What's New (v3.4.41) check
     try {
       const seen = localStorage.getItem('qm_changelog_seen');
-      if (seen && seen !== '3.4.40' && UI?.openChangelogModal) {
+      if (seen && seen !== '3.4.41' && UI?.openChangelogModal) {
         // Show only for upgrading users who already used an earlier version
-        UI.openChangelogModal('3.4.40');
+        UI.openChangelogModal('3.4.41');
       } else if (!seen) {
-        localStorage.setItem('qm_changelog_seen', '3.4.40');
+        localStorage.setItem('qm_changelog_seen', '3.4.41');
       }
     } catch {}
     initRunnerMonitorUI();
@@ -7690,7 +7739,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             ok: false,
             staleSw: isStale,
             error: isStale
-              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.40). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
+              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.41). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
               : msg
           };
         });
@@ -8007,7 +8056,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       } else if (connected) {
         connPill.className = 'qm-runner-conn-pill is-connected';
         connPill.textContent = extStore
-          ? (runnerSwVerified ? 'Extension v3.4.40 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
+          ? (runnerSwVerified ? 'Extension v3.4.41 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
           : `Vercel ↔ Extension${runnerBridgeVersion ? ' v' + runnerBridgeVersion : ''} · Tự động đầy đủ`;
       } else {
         connPill.className = 'qm-runner-conn-pill is-connected';
