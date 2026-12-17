@@ -19,7 +19,7 @@
         </span>
         <div class="logo-text">
           <h1>QuizMaster</h1>
-          <button type="button" class="qm-version" id="app-version" translate="no" title="Phiên bản đang chạy. Bấm để xem Có gì mới.">v3.4.45</button>
+          <button type="button" class="qm-version" id="app-version" translate="no" title="Phiên bản đang chạy. Bấm để xem Có gì mới.">v3.4.46</button>
           <select id="header-course-select" class="filter-select" aria-label="Chọn học phần" title="Chuyển nhanh học phần">
             <option value="ttdpt">Truyền thông đa phương tiện</option>
             <option value="__new__">+ Tạo học phần mới...</option>
@@ -117,7 +117,7 @@
               <div class="qm-menu-sep"></div>
               <button type="button" class="qm-menu-item" id="btn-header-shortcuts"><span>Phím tắt bàn phím</span><kbd class="qm-kbd">?</kbd></button>
               <button type="button" class="qm-menu-item" id="btn-header-onboarding"><span>Hướng dẫn nhanh 4 bước</span></button>
-              <button type="button" class="qm-menu-item" id="btn-header-changelog"><span>Có gì mới (v3.4.45)</span></button>
+              <button type="button" class="qm-menu-item" id="btn-header-changelog"><span>Có gì mới (v3.4.46)</span></button>
             </div>
           </div>
         </details>
@@ -255,6 +255,12 @@
             <span class="palette-progress" id="palette-progress">0/10 đã làm</span>
           </div>
 
+          <div class="palette-blocks" id="palette-blocks" role="group" aria-label="Chọn nhóm câu" hidden></div>
+          <div class="palette-tools" id="palette-tools" hidden>
+            <label class="palette-jump"><span>Đến câu</span><input type="number" id="palette-jump" min="1" inputmode="numeric" autocomplete="off" aria-label="Nhập số câu để nhảy tới"></label>
+            <button type="button" class="btn btn-outline" id="palette-next-unanswered" title="Nhảy tới câu chưa làm kế tiếp">Chưa làm →</button>
+            <button type="button" class="btn btn-outline" id="palette-next-flag" title="Nhảy tới câu gắn cờ kế tiếp">Cờ →</button>
+          </div>
           <div class="palette-grid" id="palette-grid"></div>
 
           <div class="palette-legend">

@@ -148,7 +148,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     let swReloaded = false;
     const reloadOnSwUpdate = ver => {
       if (swReloaded) return;
-      const tag = String(ver || 'v3.4.45');
+      const tag = String(ver || 'v3.4.46');
       try {
         if (sessionStorage.getItem('qm_sw_reloaded') === tag) return;
         sessionStorage.setItem('qm_sw_reloaded', tag);
@@ -157,7 +157,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       location.reload();
     };
     navigator.serviceWorker.addEventListener?.('controllerchange', () => {
-      if (hadController) reloadOnSwUpdate('v3.4.45');
+      if (hadController) reloadOnSwUpdate('v3.4.46');
     });
     navigator.serviceWorker.addEventListener?.('message', ev => {
       if (ev.data?.type === 'QUIZMASTER_SW_UPDATED') reloadOnSwUpdate(ev.data.version);
@@ -917,29 +917,60 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   // 3. Question Palette in Sidebar
-  function renderPalette() {
+  // Đề lớn (hơn 60 câu, vd toàn bộ Kho 428 câu): chia thành nhóm 50 câu, chỉ vẽ nhóm đang xem, có nhảy câu và nhảy tới câu chưa làm.
+  const PALETTE_BLOCK = 50;
+  let paletteBlock = 0, paletteLastCurBlock = 0;
+  const paletteLarge = () => currentQuiz.length > 60;
+  const hasAnswerAt = idx => { const a = userAnswers[idx]; return a !== undefined && a !== null && a !== ''; };
+  function renderPalette(opts = {}) {
+    const large = paletteLarge();
+    const blocksEl = document.getElementById('palette-blocks'), toolsEl = document.getElementById('palette-tools');
+    if (blocksEl) blocksEl.hidden = !large;
+    if (toolsEl) toolsEl.hidden = !large;
+    paletteGrid.classList.toggle('is-large', large);
+    if (!opts.keepBlock) {
+      paletteLastCurBlock = Math.floor(currentIndex / PALETTE_BLOCK);
+      if (large) paletteBlock = Math.min(paletteLastCurBlock, Math.ceil(currentQuiz.length / PALETTE_BLOCK) - 1);
+    }
+    const from = large ? paletteBlock * PALETTE_BLOCK : 0;
+    const to = large ? Math.min(currentQuiz.length, from + PALETTE_BLOCK) : currentQuiz.length;
     paletteGrid.innerHTML = "";
-    currentQuiz.forEach((q, idx) => {
+    for (let idx = from; idx < to; idx++) {
       const btn = document.createElement("button");
       btn.className = `palette-btn ${idx === currentIndex ? "active" : ""}`;
       btn.textContent = idx + 1;
+      btn.dataset.idx = String(idx);
       btn.addEventListener("click", () => renderQuestion(idx));
       paletteGrid.appendChild(btn);
-    });
+    }
     updatePaletteStatus();
   }
 
   function updatePaletteStatus() {
-    const btns = paletteGrid.querySelectorAll(".palette-btn");
+    const large = paletteLarge();
+    if (large) {
+      const curBlock = Math.floor(currentIndex / PALETTE_BLOCK);
+      if (curBlock !== paletteLastCurBlock) { renderPalette(); return; }
+    }
     let answeredCount = 0;
-    btns.forEach((btn, idx) => {
+    for (let i = 0; i < currentQuiz.length; i++) if (hasAnswerAt(i)) answeredCount++;
+    paletteGrid.querySelectorAll(".palette-btn").forEach(btn => {
+      const idx = Number(btn.dataset.idx);
       btn.classList.toggle("active", idx === currentIndex);
-      const ans = userAnswers[idx];
-      const hasAnswer = ans !== undefined && ans !== null && ans !== "";
-      btn.classList.toggle("answered", hasAnswer);
+      btn.classList.toggle("answered", hasAnswerAt(idx));
       btn.classList.toggle("flagged", flaggedQuizIdx.has(idx));
-      if (hasAnswer) answeredCount++;
     });
+    const blocksEl = document.getElementById('palette-blocks');
+    if (large && blocksEl) {
+      const n = Math.ceil(currentQuiz.length / PALETTE_BLOCK);
+      let html = '';
+      for (let b = 0; b < n; b++) {
+        const a = b * PALETTE_BLOCK, z = Math.min(currentQuiz.length, a + PALETTE_BLOCK);
+        let done = 0; for (let i = a; i < z; i++) if (hasAnswerAt(i)) done++;
+        html += `<button type="button" class="palette-block${b === paletteBlock ? ' is-active' : ''}${done === z - a ? ' is-done' : ''}" data-block="${b}" aria-pressed="${b === paletteBlock}" title="Câu ${a + 1} đến ${z}: đã làm ${done}/${z - a}"><b>${a + 1}-${z}</b><small>${done}/${z - a}</small></button>`;
+      }
+      blocksEl.innerHTML = html;
+    }
     const flagBtn = document.getElementById('btn-flag-q');
     if (flagBtn) {
       const flagged = flaggedQuizIdx.has(currentIndex);
@@ -947,6 +978,15 @@ document.addEventListener("DOMContentLoaded", async () => {
       flagBtn.textContent = flagged ? 'Bỏ cờ (F)' : 'Gắn cờ (F)';
     }
     paletteProgress.textContent = `${answeredCount}/${currentQuiz.length} đã làm${flaggedQuizIdx.size ? ` · ${flaggedQuizIdx.size} cờ` : ''}`;
+  }
+
+  function jumpPaletteNext(pred) {
+    const n = currentQuiz.length;
+    for (let step = 1; step <= n; step++) {
+      const i = (currentIndex + step) % n;
+      if (pred(i)) { renderQuestion(i); return true; }
+    }
+    return false;
   }
 
   // 4. Render Active Question
@@ -1687,6 +1727,23 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById("btn-autofill-current").addEventListener("click", autoFillCurrent);
     document.getElementById("btn-auto-solve-all").addEventListener("click", autoSolveAll);
     document.getElementById("btn-submit-exam").addEventListener("click", submitExam);
+    document.getElementById('palette-blocks')?.addEventListener('click', e => {
+      const b = e.target.closest('[data-block]');
+      if (!b) return;
+      paletteBlock = Number(b.dataset.block) || 0;
+      renderPalette({ keepBlock: true });
+    });
+    document.getElementById('palette-next-unanswered')?.addEventListener('click', () => {
+      if (!jumpPaletteNext(i => !hasAnswerAt(i))) templateNote?.('Đã làm hết mọi câu.');
+    });
+    document.getElementById('palette-next-flag')?.addEventListener('click', () => {
+      if (!jumpPaletteNext(i => flaggedQuizIdx.has(i))) templateNote?.('Chưa có câu nào gắn cờ.');
+    });
+    document.getElementById('palette-jump')?.addEventListener('keydown', e => {
+      if (e.key !== 'Enter') return;
+      const n = Number(e.target.value);
+      if (Number.isFinite(n) && n >= 1 && n <= currentQuiz.length) { renderQuestion(n - 1); e.target.value = ''; }
+    });
     document.getElementById("btn-restart-quiz").addEventListener("click", () => {
       if (currentView === "bank") {
         setMode("practice");
@@ -7031,7 +7088,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       { category: 'Công cụ', title: 'Xem Thống kê độ phủ, 417-Tile & Kế hoạch thi', subtitle: 'Độ phủ chủ đề, đồng thuận AI, bản đồ 417 câu', run: () => openAnalyticsDashboard() },
       { category: 'Công cụ', title: 'Kiểm tra sức khỏe & Sao lưu 5 mốc (SHA-256)', subtitle: 'Supabase, Telemetry, bộ nhớ ảnh, khôi phục nhanh', run: () => openHealthBackupModal() },
       { category: 'Công cụ', title: 'Mở Hướng dẫn nhanh 4 bước (Onboarding)', run: () => UI?.openOnboardingModal?.() },
-      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.45', run: () => UI?.openChangelogModal?.('3.4.45') },
+      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.46', run: () => UI?.openChangelogModal?.('3.4.46') },
       { category: 'Công cụ', title: 'Thu gọn / mở rộng thanh bộ lọc bên trái', shortcut: '[', run: () => UI?.display?.toggleSidebar?.() },
       { category: 'Công cụ', title: 'Đổi giao diện Sáng / Tối / Giấy ấm', subtitle: `Hiện tại: ${UI?.theme?.label?.() || 'Sáng'}`, run: () => UI?.theme?.cycle?.() },
       { category: 'Công cụ', title: 'Đổi mật độ thẻ: Thoáng / Gọn', subtitle: `Hiện tại: ${UI?.display?.get?.().density === 'compact' ? 'Gọn' : 'Thoáng'}`, run: () => UI?.display?.setDensity?.(UI.display.get().density === 'compact' ? 'comfortable' : 'compact') },
@@ -7290,15 +7347,15 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById('btn-header-projector')?.addEventListener('click', () => { closeTools(); openProjectorForKho(); });
     document.getElementById('btn-header-shortcuts')?.addEventListener('click', () => { closeTools(); UI.openShortcutsModal(); });
     document.getElementById('btn-header-onboarding')?.addEventListener('click', () => { closeTools(); UI.openOnboardingModal?.(); });
-    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.45'); });
+    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.46'); });
     // Huy hiệu phiên bản: extension đọc từ manifest (bản đang thật sự chạy), web dùng bản dựng.
     const verBtn = document.getElementById('app-version');
     if (verBtn) {
-      let ver = '3.4.45';
+      let ver = '3.4.46';
       try { if (extStore) ver = chrome.runtime.getManifest().version || ver; } catch {}
       verBtn.textContent = `v${ver}`;
       verBtn.title = `QuizMaster ${ver} (${extStore ? 'Extension' : 'Web'}). Bấm để xem Có gì mới.`;
-      verBtn.addEventListener('click', () => UI.openChangelogModal?.('3.4.45'));
+      verBtn.addEventListener('click', () => UI.openChangelogModal?.('3.4.46'));
     }
     document.getElementById('kho-focus-triage')?.addEventListener('click', () => openFocusTriage(0));
     document.getElementById('kho-add-question')?.addEventListener('click', () => openManualQuestionModal(null));
@@ -7755,14 +7812,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     window.addEventListener('hashchange', () => { handleHashDeepLink().catch(() => {}); });
     handleHashDeepLink().catch(() => {});
 
-    // 5. One-time What's New (v3.4.45) check
+    // 5. One-time What's New (v3.4.46) check
     try {
       const seen = localStorage.getItem('qm_changelog_seen');
-      if (seen && seen !== '3.4.45' && UI?.openChangelogModal) {
+      if (seen && seen !== '3.4.46' && UI?.openChangelogModal) {
         // Show only for upgrading users who already used an earlier version
-        UI.openChangelogModal('3.4.45');
+        UI.openChangelogModal('3.4.46');
       } else if (!seen) {
-        localStorage.setItem('qm_changelog_seen', '3.4.45');
+        localStorage.setItem('qm_changelog_seen', '3.4.46');
       }
     } catch {}
     initMotionLayer();
@@ -7827,7 +7884,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             ok: false,
             staleSw: isStale,
             error: isStale
-              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.45). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
+              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.46). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
               : msg
           };
         });
@@ -8144,7 +8201,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       } else if (connected) {
         connPill.className = 'qm-runner-conn-pill is-connected';
         connPill.textContent = extStore
-          ? (runnerSwVerified ? 'Extension v3.4.45 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
+          ? (runnerSwVerified ? 'Extension v3.4.46 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
           : `Vercel ↔ Extension${runnerBridgeVersion ? ' v' + runnerBridgeVersion : ''} · Tự động đầy đủ`;
       } else {
         connPill.className = 'qm-runner-conn-pill is-connected';
