@@ -1070,7 +1070,7 @@
     if (q.type === "fill") return (v.blanks || []).join(" | ");
     return (v.choices || []).map(t => (q.options || []).indexOf(t) + 1 || t).join(", ");
   }
-  // Cách giải ngay trên khung đối chiếu: nhận diện dạng bài, công thức, các bước tính (giữ trạng thái mở khi khung vẽ lại).
+  // Giải thích ngay trên khung đối chiếu: nhận diện dạng bài, công thức, các bước tính (giữ trạng thái mở khi khung vẽ lại).
   let hudExplainOpen = false;
   function explainHud(q, ans) {
     const e = globalThis.QuizVerifier?.explainQuestion?.(q);
@@ -1078,7 +1078,7 @@
     const kho = ans?.value && QuizVerifier.formatAnswerPreview ? QuizVerifier.formatAnswerPreview(q, ans.value) : '';
     const norm = s => String(s || '').toLowerCase().replace(/\s+/g, '').split('|').sort().join('|');
     const diff = e.result && kho && norm(kho) !== norm(e.result);
-    return `<details class="qm-explain-hud"${hudExplainOpen ? ' open' : ''}><summary>Cách giải: ${escapeHud(e.title)}${e.result ? ` <b>= ${escapeHud(e.result)}</b>` : ''}</summary>`
+    return `<details class="qm-explain-hud"${hudExplainOpen ? ' open' : ''}><summary>Giải thích: ${escapeHud(e.title)}${e.result ? ` <b>= ${escapeHud(e.result)}</b>` : ''}</summary>`
       + `<p><b>Nhận diện:</b> ${escapeHud(e.cue)}</p><p><b>Công thức:</b> ${escapeHud(e.formula)}</p>`
       + (e.steps.length ? `<ol>${e.steps.map(s => `<li>${escapeHud(s)}</li>`).join('')}</ol>` : '')
       + (diff ? `<p class="qm-explain-hud-warn">Kho ghi "${escapeHud(kho)}", khác kết quả tính "${escapeHud(e.result)}".</p>` : '')
