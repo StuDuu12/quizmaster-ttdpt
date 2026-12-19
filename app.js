@@ -189,7 +189,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     let swReloaded = false;
     const reloadOnSwUpdate = ver => {
       if (swReloaded) return;
-      const tag = String(ver || 'v3.4.49');
+      const tag = String(ver || 'v3.4.50');
       try {
         if (sessionStorage.getItem('qm_sw_reloaded') === tag) return;
         sessionStorage.setItem('qm_sw_reloaded', tag);
@@ -198,7 +198,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       location.reload();
     };
     navigator.serviceWorker.addEventListener?.('controllerchange', () => {
-      if (hadController) reloadOnSwUpdate('v3.4.49');
+      if (hadController) reloadOnSwUpdate('v3.4.50');
     });
     navigator.serviceWorker.addEventListener?.('message', ev => {
       if (ev.data?.type === 'QUIZMASTER_SW_UPDATED') reloadOnSwUpdate(ev.data.version);
@@ -6529,7 +6529,16 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (svgNode) khoHeadEl.appendChild(svgNode);
     }
 
-    document.getElementById('btn-toggle-sidebar')?.addEventListener('click', () => UI.display?.toggleSidebar());
+    const sideHandle = document.getElementById('kho-side-handle');
+    const syncSideHandle = () => {
+      const open = document.documentElement.dataset.sidebar !== 'collapsed';
+      sideHandle?.setAttribute('aria-expanded', String(open));
+      sideHandle?.setAttribute('aria-label', open ? 'Thu gọn thanh bộ lọc' : 'Mở rộng thanh bộ lọc');
+    };
+    UI.display?.subscribe?.(syncSideHandle);
+    syncSideHandle();
+    sideHandle?.addEventListener('click', () => { UI.display?.toggleSidebar(); syncSideHandle(); });
+    document.getElementById('btn-toggle-sidebar')?.addEventListener('click', () => { UI.display?.toggleSidebar(); syncSideHandle(); });
     document.addEventListener('keydown', e => {
       if (e.key !== '[' || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
       if (currentView !== 'bank') return;
@@ -6538,6 +6547,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       e.preventDefault();
       UI.pulseKeycap?.('#btn-toggle-sidebar');
       UI.display?.toggleSidebar();
+      syncSideHandle();
     });
 
     document.getElementById('kho-live-pill')?.addEventListener('click', () => {
@@ -7212,7 +7222,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       { category: 'Công cụ', title: 'Xem Thống kê độ phủ, 417-Tile & Kế hoạch thi', subtitle: 'Độ phủ chủ đề, đồng thuận AI, bản đồ 417 câu', run: () => openAnalyticsDashboard() },
       { category: 'Công cụ', title: 'Kiểm tra sức khỏe & Sao lưu 5 mốc (SHA-256)', subtitle: 'Supabase, Telemetry, bộ nhớ ảnh, khôi phục nhanh', run: () => openHealthBackupModal() },
       { category: 'Công cụ', title: 'Mở Hướng dẫn nhanh 4 bước (Onboarding)', run: () => UI?.openOnboardingModal?.() },
-      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.49', run: () => UI?.openChangelogModal?.('3.4.49') },
+      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.50', run: () => UI?.openChangelogModal?.('3.4.50') },
       { category: 'Công cụ', title: 'Thu gọn / mở rộng thanh bộ lọc bên trái', shortcut: '[', run: () => UI?.display?.toggleSidebar?.() },
       { category: 'Công cụ', title: 'Đổi giao diện Sáng / Tối / Giấy ấm', subtitle: `Hiện tại: ${UI?.theme?.label?.() || 'Sáng'}`, run: () => UI?.theme?.cycle?.() },
       { category: 'Công cụ', title: 'Đổi mật độ thẻ: Thoáng / Gọn', subtitle: `Hiện tại: ${UI?.display?.get?.().density === 'compact' ? 'Gọn' : 'Thoáng'}`, run: () => UI?.display?.setDensity?.(UI.display.get().density === 'compact' ? 'comfortable' : 'compact') },
@@ -7471,15 +7481,15 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById('btn-header-projector')?.addEventListener('click', () => { closeTools(); openProjectorForKho(); });
     document.getElementById('btn-header-shortcuts')?.addEventListener('click', () => { closeTools(); UI.openShortcutsModal(); });
     document.getElementById('btn-header-onboarding')?.addEventListener('click', () => { closeTools(); UI.openOnboardingModal?.(); });
-    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.49'); });
+    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.50'); });
     // Huy hiệu phiên bản: extension đọc từ manifest (bản đang thật sự chạy), web dùng bản dựng.
     const verBtn = document.getElementById('app-version');
     if (verBtn) {
-      let ver = '3.4.49';
+      let ver = '3.4.50';
       try { if (extStore) ver = chrome.runtime.getManifest().version || ver; } catch {}
       verBtn.textContent = `v${ver}`;
       verBtn.title = `QuizMaster ${ver} (${extStore ? 'Extension' : 'Web'}). Bấm để xem Có gì mới.`;
-      verBtn.addEventListener('click', () => UI.openChangelogModal?.('3.4.49'));
+      verBtn.addEventListener('click', () => UI.openChangelogModal?.('3.4.50'));
     }
     document.getElementById('kho-focus-triage')?.addEventListener('click', () => openFocusTriage(0));
     document.getElementById('kho-add-question')?.addEventListener('click', () => openManualQuestionModal(null));
@@ -7614,6 +7624,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById('btn-cmd-palette')?.addEventListener('click', () => commandPalette?.open());
 
     // Thứ tự câu đúng như đang vẽ (đã sắp xếp), dùng để biết một câu nằm ở trang nào.
+    let finderPosMap = null; // thứ tự đã tính ở lần tìm gần nhất, tránh sắp xếp lại cả Kho mỗi lần chuyển kết quả
     const finderOrder = query => {
       sortBankQuestions(document.getElementById('bank-sort-order')?.value || 'newest');
       return sortForCompactTable(getFilteredBank(query === undefined ? {} : { query })).map(q => Q.keyOf(q));
@@ -7637,8 +7648,11 @@ document.addEventListener("DOMContentLoaded", async () => {
             if (f.state && f.state !== 'all' && khoState(q) !== f.state) return false;
             return true;
           });
+          finderPosMap = pos;
           finderHitQs = finderHitKeys.map(k => ({ q: hit.get(k), page: Math.floor(pos.get(k) / (bankPageSize || 20)) + 1 }));
-        } else finderHitKeys = [];
+          // Nhảy sẵn tới trang của kết quả đầu để chỉ phải vẽ lại một lần.
+          if (finderHitQs.length) bankPage = finderHitQs[0].page;
+        } else { finderHitKeys = []; finderPosMap = null; }
         renderBankExplorer({ animate: false });
         return finderHitKeys.length;
       },
@@ -7671,7 +7685,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         gridEl.querySelectorAll('.is-find-current').forEach(el => el.classList.remove('is-find-current'));
         const key = matchIdx >= 0 ? finderHitKeys[matchIdx] : '';
         if (!key) return;
-        const pos = finderOrder('').indexOf(key);
+        const pos = finderPosMap?.has(key) ? finderPosMap.get(key) : finderOrder('').indexOf(key);
         if (pos < 0) return;
         const targetPage = Math.floor(pos / (bankPageSize || 20)) + 1;
         if (targetPage !== bankPage) {
@@ -7936,14 +7950,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     window.addEventListener('hashchange', () => { handleHashDeepLink().catch(() => {}); });
     handleHashDeepLink().catch(() => {});
 
-    // 5. One-time What's New (v3.4.49) check
+    // 5. One-time What's New (v3.4.50) check
     try {
       const seen = localStorage.getItem('qm_changelog_seen');
-      if (seen && seen !== '3.4.49' && UI?.openChangelogModal) {
+      if (seen && seen !== '3.4.50' && UI?.openChangelogModal) {
         // Show only for upgrading users who already used an earlier version
-        UI.openChangelogModal('3.4.49');
+        UI.openChangelogModal('3.4.50');
       } else if (!seen) {
-        localStorage.setItem('qm_changelog_seen', '3.4.49');
+        localStorage.setItem('qm_changelog_seen', '3.4.50');
       }
     } catch {}
     initMotionLayer();
@@ -8008,7 +8022,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             ok: false,
             staleSw: isStale,
             error: isStale
-              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.49). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
+              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.50). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
               : msg
           };
         });
@@ -8325,7 +8339,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       } else if (connected) {
         connPill.className = 'qm-runner-conn-pill is-connected';
         connPill.textContent = extStore
-          ? (runnerSwVerified ? 'Extension v3.4.49 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
+          ? (runnerSwVerified ? 'Extension v3.4.50 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
           : `Vercel ↔ Extension${runnerBridgeVersion ? ' v' + runnerBridgeVersion : ''} · Tự động đầy đủ`;
       } else {
         connPill.className = 'qm-runner-conn-pill is-connected';

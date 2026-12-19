@@ -1530,6 +1530,7 @@ describe('E2E Mock LMS (learning2ne1.com) integration', () => {
       assert.equal(doc.querySelector('.qm-modal-backdrop'), null, 'Ctrl+F Find Bar must NOT mount a blocking modal backdrop');
       findInputExt.value = 'JPEG';
       findInputExt.dispatchEvent({ type: 'input', bubbles: true });
+      await new Promise(r => setTimeout(r, 220)); // Ctrl+F gom phím gõ (debounce 140ms)
       assert.equal(doc.getElementById('qm-find-count')?.textContent, '1/1', 'Find Bar must count 1/1 match for option keyword JPEG');
       const matchedCardExt = doc.querySelector('#bank-items-grid .kho-card[data-key="id:ext-2"]');
       assert.ok(matchedCardExt?.classList.contains('is-find-current'), 'Active matched card must carry .is-find-current highlight');
@@ -1776,6 +1777,7 @@ describe('E2E Mock LMS (learning2ne1.com) integration', () => {
       assert.equal(doc.querySelector('.qm-modal-backdrop'), null, 'Must NOT mount a blocking popup modal');
       findInput.value = 'nyquist';
       findInput.dispatchEvent({ type: 'input', bubbles: true });
+      await new Promise(r => setTimeout(r, 220)); // Ctrl+F gom phím gõ (debounce 140ms)
       assert.equal(doc.getElementById('qm-find-count')?.textContent, '1/1', 'Find Bar must show 1/1 count');
       assert.ok(doc.querySelector('#bank-items-grid .kho-card.is-find-current mark.qm-hl'), 'Matched stem keyword must be highlighted inline on the Kho card');
       findInput.dispatchEvent({ type: 'keydown', key: 'Escape', preventDefault() {} });

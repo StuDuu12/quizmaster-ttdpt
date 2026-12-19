@@ -10689,3 +10689,23 @@ body { background-image: radial-gradient(1100px 380px at 50% -140px, color-mix(i
 .qm-explain-mine textarea { height: auto; padding: 8px 10px; resize: vertical; font-weight: 400; color: var(--text-main); }
 .qm-explain-mine .btn { justify-self: start; }
 .qm-explain-mine-view { white-space: pre-wrap; }
+
+/* Ctrl+F v3.4.50: bảng tìm rộng, ở giữa màn hình, kết quả 2 cột */
+.qm-find-bar { top: 64px; right: auto; left: 50%; transform: translateX(-50%); width: min(1080px, calc(100vw - 32px)); padding: 12px 16px 14px; gap: 10px; }
+.qm-find-bar .qm-find-input { font-size: 17px; height: 44px; }
+.qm-find-results { grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; max-height: calc(100vh - 250px); min-height: 120px; gap: 6px 10px; }
+.qm-find-results .qm-find-hint, .qm-find-results .qm-find-more { grid-column: 1 / -1; }
+.qm-find-hit-snippet { -webkit-line-clamp: 3; font-size: 13.5px; }
+@media (max-width: 760px) {
+  .qm-find-bar { top: 8px; left: 8px; right: 8px; transform: none; width: auto; padding: 10px; }
+  .qm-find-results { grid-template-columns: 1fr; max-height: calc(100vh - 220px); }
+}
+
+/* Nút mép thanh lọc: thu gọn / mở rộng sidebar Kho */
+.kho-side-handle { position: fixed; z-index: 70; top: 50%; left: calc(296px - 13px); transform: translateY(-50%); display: grid; place-items: center; width: 26px; height: 56px; padding: 0; font-size: 20px; line-height: 1; color: var(--text-muted); background: var(--bg-card); border: 1px solid var(--border-strong); border-radius: 999px; box-shadow: var(--shadow-md); cursor: pointer; transition: left 0.18s var(--qm-out), color 0.16s, background-color 0.16s, border-color 0.16s; }
+.kho-side-handle:hover { color: var(--primary); border-color: var(--primary-border); background: var(--primary-soft); }
+.kho-side-handle:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.kho-side-handle span { transition: transform 0.18s var(--qm-out); }
+[data-sidebar="collapsed"] .kho-side-handle { left: 6px; }
+[data-sidebar="collapsed"] .kho-side-handle span { transform: rotate(180deg); }
+@media (max-width: 900px) { .kho-side-handle { display: none; } }

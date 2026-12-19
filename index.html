@@ -20,7 +20,7 @@
         </span>
         <div class="logo-text">
           <h1>QuizMaster</h1>
-          <button type="button" class="qm-version" id="app-version" translate="no" title="Phiên bản đang chạy. Bấm để xem Có gì mới.">v3.4.49</button>
+          <button type="button" class="qm-version" id="app-version" translate="no" title="Phiên bản đang chạy. Bấm để xem Có gì mới.">v3.4.50</button>
           <select id="header-course-select" class="filter-select" aria-label="Chọn học phần" title="Chuyển nhanh học phần">
             <option value="ttdpt">Truyền thông đa phương tiện</option>
             <option value="__new__">+ Tạo học phần mới...</option>
@@ -118,7 +118,7 @@
               <div class="qm-menu-sep"></div>
               <button type="button" class="qm-menu-item" id="btn-header-shortcuts"><span>Phím tắt bàn phím</span><kbd class="qm-kbd">?</kbd></button>
               <button type="button" class="qm-menu-item" id="btn-header-onboarding"><span>Hướng dẫn nhanh 4 bước</span></button>
-              <button type="button" class="qm-menu-item" id="btn-header-changelog"><span>Có gì mới (v3.4.49)</span></button>
+              <button type="button" class="qm-menu-item" id="btn-header-changelog"><span>Có gì mới (v3.4.50)</span></button>
             </div>
           </div>
         </details>
@@ -357,7 +357,8 @@
 
     <!-- View 3: Question Bank Manager -->
     <section class="bank-section kho hidden" id="bank-section">
-      <aside class="kho-side" aria-label="Bộ lọc và công cụ">
+      <button type="button" id="kho-side-handle" class="kho-side-handle" aria-controls="kho-side-main" aria-expanded="true" aria-label="Thu gọn thanh bộ lọc" title="Thu gọn hoặc mở rộng thanh lọc ([)"><span aria-hidden="true">‹</span></button>
+      <aside class="kho-side" id="kho-side-main" aria-label="Bộ lọc và công cụ">
         <div class="bank-search-control kho-search">
           <label for="bank-search-box" class="visually-hidden">Tìm trong kho</label>
           <input type="search" id="bank-search-box" class="search-input" placeholder="Tìm câu hỏi, lựa chọn...">
