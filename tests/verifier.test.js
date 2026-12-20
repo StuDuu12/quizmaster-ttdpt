@@ -1554,3 +1554,16 @@ test('explainQuestion: exchange-time reads figure data and matches locked Kho an
   assert.equal(lc.id, 'line-code');
   assert.ok(lc.sections.length >= 3 && lc.waves.schemes.includes('hdb3'));
 });
+
+test('explainQuestion: line-code questions name the code in the figure and justify the answer', () => {
+  const img = id => [`https://learning2ne1.com/images/${id}.png`];
+  const bits = QuizVerifier.explainQuestion({ question: 'Từ mã nhị phân được biểu diễn theo mã đường như trong hình là gì?', images: img('ee1ed6cde32cee8d81e5e299f2c6db1e09c5701b656fea9dcc6940.31501340') });
+  assert.equal(bits.result, '11110110010');
+  assert.ok(bits.steps.some(s => /Bipolar \(AMI\)/.test(s)));
+  const hdb3 = QuizVerifier.explainQuestion({ question: 'Từ mã nhị phân được biểu diễn theo mã đường như trong hình là gì?', images: img('8ad0682ae2686b62bf237a72e3a4d3900ea3088c656ff08ee8b490.37962483') });
+  assert.equal(hdb3.result, '10000100101');
+  const kind = QuizVerifier.explainQuestion({ question: 'Đây là biểu diễn của loại mã đường nào?', images: img('90a5c62a5f9c0b7d545af488c1d2d516208b0eb3656fe85f547ef9.40329624') });
+  assert.equal(kind.result, 'Manchester');
+  const prop = QuizVerifier.explainQuestion({ question: 'Loại mã đường nào sau đây chỉ sử dụng space để biểu diễn dữ liệu 0' });
+  assert.equal(prop.result, 'Biopolar | Unipolar');
+});

@@ -3707,6 +3707,7 @@
   const exNum = s => Number(String(s).replace(',', '.'));
   const exFmt = x => (Number.isInteger(x) ? String(x) : String(Math.round(x * 1000) / 1000));
   const exLog2Ceil = n => (n <= 1 ? 0 : Math.ceil(Math.log2(n) - 1e-12));
+  const exP = x => (x < 0 ? `(${exFmt(x)})` : exFmt(x));
   const exBits = s => String(s || '').replace(/[^01]/g, '');
   const exHamming = (a, b) => { let d = 0; for (let i = 0; i < Math.max(a.length, b.length); i++) if (a[i] !== b[i]) d++; return d; };
   // Tín hiệu trong hình của nhóm câu PCM f(t) (đối chiếu đủ 6 câu trong Kho đều khớp).
@@ -3734,41 +3735,169 @@
     return null;
   };
 
+  // Hình dạng sóng của các câu mã đường trong Kho (đã xem từng hình). cells: mức mỗi ô bit (+ = +V, 0 = 0V, - = −V);
+  // halves: hai nửa của mỗi ô với Manchester. Khóa theo 8 ký tự đầu tên ảnh.
+  const LC_FIGS = {
+    e2cbfff0: { code: 'unipolar', cells: '0+', labels: '01' },
+    '7926ab3f': { code: 'polar', cells: '-+', labels: '01' },
+    efad6be5: { code: 'manchester', halves: ['-+', '+-'], labels: '01' },
+    '90a5c62a': { code: 'manchester-ieee', halves: ['+-', '-+'], labels: '01' },
+    ee1ed6cd: { code: 'bipolar', cells: '-+-+0-+00-0' },
+    d0f12a85: { code: 'polar', cells: '-+-+--+-+-+' },
+    '77ce31e0': { code: 'unipolar', cells: '0+0++0+0+0+' },
+    dfa9a66e: { code: 'hdb3?', cells: '-+00+0+0-0+' },
+    '27bca3fd': { code: 'hdb3?', cells: '-+00+000+0+' },
+    '8ad0682a': { code: 'hdb3', cells: '-+00++00-0+' }
+  };
+  const LC_NAME = { unipolar: 'Unipolar', polar: 'Polar', bipolar: 'Bipolar (AMI, đề viết "Biopolar")', manchester: 'Manchester', 'manchester-ieee': 'Manchester', hdb3: 'HDB3', 'hdb3?': 'HDB3' };
+  const lcLv = c => (c === '+' ? '+V' : c === '-' ? '−V' : '0V');
+  const lcFigOf = q => {
+    for (const im of q?.images || []) {
+      const src = typeof im === 'string' ? im : (im?.src || im?.url || '');
+      const id = (String(src).match(/\/images\/([0-9a-f]{8})/i) || [])[1];
+      if (id && LC_FIGS[id.toLowerCase()]) return LC_FIGS[id.toLowerCase()];
+    }
+    return null;
+  };
+  // Đọc HDB3: xung cùng dấu với xung trước VÀ có ít nhất 2 ô 0 ngay trước là xung vi phạm V; V cùng 3 ô trước nó (B00V hoặc 000V) là 0000.
+  const lcReadHdb3 = cells => {
+    const out = [...cells].map(c => (c === '0' ? '0' : '1')); let last = '';
+    for (let i = 0; i < cells.length; i++) {
+      const c = cells[i]; if (c === '0') continue;
+      if (c === last && i >= 3 && cells[i - 1] === '0' && cells[i - 2] === '0') { for (let j = i - 3; j <= i; j++) out[j] = '0'; }
+      last = c;
+    }
+    return out.join('');
+  };
+  // Lời giải riêng cho từng câu mã đường: nhận diện loại mã trong hình và vì sao ra đáp án.
+  function solveLineCode(t, q) {
+    const fig = lcFigOf(q);
+    if (fig) {
+      const name = LC_NAME[fig.code];
+      if (fig.halves) {
+        const why = fig.halves.map((h, i) => `bit ${fig.labels[i]}: nửa đầu ${lcLv(h[0])}, nửa sau ${lcLv(h[1])} (nhảy ${h[0] === '+' ? 'xuống' : 'lên'} ở giữa ô)`).join('; ');
+        return { steps: [
+          `Nhìn hình: ${why}.`,
+          'Ô bit nào cũng có một cú nhảy đúng giữa ô và dùng cả +V lẫn −V trong cùng một bit: đó là dấu hiệu riêng của Manchester.',
+          fig.code === 'manchester' ? 'Khớp quy ước giáo trình: 1 = +V xuống −V, 0 = −V lên +V.' : 'Hình này vẽ theo quy ước ngược (0 = +V xuống −V, 1 = −V lên +V, chuẩn IEEE 802.3), nhưng vẫn là Manchester vì mỗi bit đều nhảy giữa ô.',
+          `Đáp án: ${name}.`
+        ], result: 'Manchester' };
+      }
+      const cells = fig.cells; const lv = [...cells].map(lcLv);
+      const levels = [...new Set(cells)].sort().map(lcLv).join(', ');
+      if (fig.labels) {
+        return { steps: [
+          `Nhìn hình: bit ${fig.labels[0]} nằm ở mức ${lv[0]}, bit ${fig.labels[1]} nằm ở mức ${lv[1]}, đường phẳng suốt mỗi ô (không nhảy giữa ô).`,
+          fig.code === 'unipolar' ? 'Chỉ dùng +V và 0V (một phía dương), 1 = +V, 0 = 0V: đó là Unipolar.' : 'Dùng hai mức +V và −V, 1 ở trên, 0 ở dưới, không bao giờ nằm ở 0V: đó là Polar.',
+          `Đáp án: ${name}.`
+        ], result: fig.code === 'unipolar' ? 'Unipolar' : 'Polar' };
+      }
+      const cellList = lv.map((x, i) => `ô ${i + 1}: ${x}`).join(', ');
+      const steps = [`Chia hình thành ${cells.length} ô bằng nhau (${cells.length} bit) và ghi mức từng ô: ${cellList}.`];
+      if (fig.code === 'unipolar' || fig.code === 'polar') {
+        const bits = [...cells].map(c => (c === '+' ? '1' : '0')).join('');
+        steps.push(`Hình chỉ có các mức ${levels}, phẳng trong từng ô: đó là ${name}.`);
+        steps.push(fig.code === 'unipolar' ? 'Quy tắc Unipolar: +V đọc 1, 0V đọc 0.' : 'Quy tắc Polar: +V đọc 1, −V đọc 0.');
+        steps.push(`Đọc lần lượt: ${bits}.`);
+        return { steps, result: bits };
+      }
+      if (fig.code === 'bipolar') {
+        const bits = [...cells].map(c => (c === '0' ? '0' : '1')).join('');
+        steps.push('Hình có đủ 3 mức +V, 0V, −V và các xung lần lượt đổi dấu (−, +, −, + ...), không có hai xung liền nhau cùng dấu: đó là Bipolar (AMI).');
+        steps.push('Quy tắc Bipolar: ô có xung (dù +V hay −V) đọc 1, ô nằm ở 0V đọc 0.');
+        steps.push(`Đọc lần lượt: ${bits}.`);
+        return { steps, result: bits };
+      }
+      const hd = lcReadHdb3(cells), ami = [...cells].map(c => (c === '0' ? '0' : '1')).join('');
+      steps.push('Hình có 3 mức +V, 0V, −V nhưng có xung CÙNG dấu với xung trước sau một chuỗi số 0 (cố tình vi phạm luật đảo dấu): đó là dấu hiệu của HDB3.');
+      steps.push('Quy tắc HDB3: đọc như Bipolar (xung = 1, 0V = 0), riêng xung vi phạm V cùng 3 ô ngay trước nó (B00V hoặc 000V) là cụm thay cho 0000.');
+      steps.push(`Đọc theo HDB3: ${hd}.`);
+      if (fig.code === 'hdb3?') {
+        steps.push(`Lưu ý: hình này vẽ chưa đúng hẳn luật HDB3. Nếu bỏ qua vi phạm và đọc như Bipolar thì được ${ami}. Câu #2179 vẽ cùng kiểu đã chốt theo cách đọc HDB3, nhưng câu này chưa được chứng minh, nên kiểm tra lại.`);
+        return { steps, result: '' };
+      }
+      return { steps, result: hd };
+    }
+    const ans = (k, reason) => ({ steps: reason, result: k });
+    if (/unipolar[^?]*\+v[^?]*du lieu nao/.test(t)) return ans('1', ['Unipolar chỉ dùng một phía dương: bit 1 = +V, bit 0 = 0V (không có điện áp).', 'Nên +V biểu diễn dữ liệu 1.']);
+    if (/tro ve 0 sau moi nua chu ky/.test(t)) return ans('Manchester', ['Manchester chia mỗi bit làm hai nửa và luôn đổi mức ở giữa ô, nên sau mỗi nửa chu kỳ tín hiệu lại đi qua mức 0.', 'Các mã khác (Unipolar, Polar, Bipolar, HDB3) giữ nguyên mức suốt cả ô bit.']);
+    if (/chi su dung space de bieu dien du lieu 0/.test(t)) return ans('Biopolar | Unipolar', ['Space = mức 0V. Xét bit 0 của từng mã:', 'Unipolar: bit 0 = 0V. Bipolar: bit 0 = 0V. Hai mã này CHỈ dùng 0V cho bit 0.', 'Polar: bit 0 = −V. Manchester: bit 0 = nhảy −V lên +V. HDB3: chuỗi 0000 bị thay bằng xung (000V, B00V) nên không chỉ dùng 0V.']);
+    if (/khong su dung space de bieu dien du lieu 0/.test(t)) return ans('Manchester | Polar', ['Space = mức 0V. Mã nào không bao giờ để bit 0 nằm ở 0V?', 'Polar: bit 0 = −V. Manchester: bit 0 = −V lên +V. Cả hai không dùng 0V cho bit 0.', 'Unipolar và Bipolar để bit 0 ở 0V; HDB3 phần lớn bit 0 vẫn ở 0V.']);
+    if (/ca \+v va -v de bieu dien cho cung mot du lieu/.test(t)) return ans('Manchester', ['"Cùng một dữ liệu" nghĩa là trong MỘT ô bit có cả +V và −V.', 'Chỉ Manchester làm vậy: mỗi bit có một nửa +V và một nửa −V.', 'Bipolar/HDB3 dùng +V cho bit 1 này, −V cho bit 1 khác, nhưng mỗi ô chỉ có một mức.']);
+    if (/ca \+v va -v de bieu dien du lieu 1/.test(t)) return ans('Biopolar | Manchester | HDB3', ['Xét bit 1 của từng mã:', 'Bipolar: các bit 1 đảo dấu luân phiên +V, −V. HDB3: giống Bipolar. Manchester: bit 1 = +V xuống −V (có cả hai mức).', 'Unipolar chỉ dùng +V, Polar chỉ dùng +V cho bit 1, nên không chọn.']);
+    return null;
+  }
+
   const EXPLAIN_FAMILIES = [
     {
       id: 'levels-to-bits', title: 'Số bit cần cho N mức (N giá trị)',
       cue: 'Đề cho số mức hoặc số giá trị cần biểu diễn và hỏi "ít nhất bao nhiêu bit".',
       formula: 'k = ⌈log₂ N⌉ (số bit nhỏ nhất sao cho 2^k ≥ N)',
       match: t => /(\d+)\s*(muc|gia tri)/.test(t) && /bao nhieu bit/.test(t) && !/luong tu|lay mau/.test(t),
-      solve: t => { const n = exNum(t.match(/(\d+)\s*(muc|gia tri)/)[1]); const k = exLog2Ceil(n); return { steps: [`N = ${n}`, `2^${Math.max(0, k - 1)} = ${2 ** Math.max(0, k - 1)} < ${n} ≤ 2^${k} = ${2 ** k}`, `Vậy cần k = ${k} bit`], result: String(k) }; }
+      solve: t => {
+        const n = exNum(t.match(/(\d+)\s*(muc|gia tri)/)[1]); const k = exLog2Ceil(n);
+        return { steps: [
+          `Cần đặt cho ${n} mức, mỗi mức một mã nhị phân riêng.`,
+          'Ý tưởng: k bit tạo ra được 2^k mã khác nhau, nên tìm k nhỏ nhất mà 2^k ≥ số mức.',
+          `Thử dần: ${Math.max(0, k - 1)} bit chỉ có 2^${Math.max(0, k - 1)} = ${2 ** Math.max(0, k - 1)} mã${2 ** Math.max(0, k - 1) < n ? `, chưa đủ cho ${n} mức` : ''}; ${k} bit có 2^${k} = ${2 ** k} mã, đủ.`,
+          `Vậy cần ít nhất ${k} bit.`
+        ], result: String(k) };
+      }
     },
     {
       id: 'bits-to-levels', title: 'Số mức tối đa với n bit',
       cue: 'Đề cho số bit và hỏi "tối đa bao nhiêu mức (giá trị)".',
       formula: 'Số mức = 2^n',
       match: t => /(\d+)\s*bit/.test(t) && /toi da[^?]*(muc|gia tri)|bao nhieu muc/.test(t) && !/duoc hay khong|tu nhien/.test(t),
-      solve: t => { const n = exNum(t.match(/(\d+)\s*bit/)[1]); return { steps: [`n = ${n} bit`, `2^${n} = ${2 ** n}`], result: String(2 ** n) }; }
+      solve: t => {
+        const n = exNum(t.match(/(\d+)\s*bit/)[1]);
+        return { steps: [
+          `Có ${n} bit, mỗi bit chỉ nhận 0 hoặc 1 (2 khả năng).`,
+          `Số tổ hợp khác nhau = 2 × 2 × ... (${n} lần) = 2^${n}.`,
+          `2^${n} = ${2 ** n}, nên biểu diễn được tối đa ${2 ** n} mức.`
+        ], result: String(2 ** n) };
+      }
     },
     {
       id: 'bits-feasible', title: 'Dùng n bit có mã hóa đủ m mức không',
       cue: 'Đề hỏi "dùng n bit để mã hóa m mức có được hay không".',
       formula: 'Được nếu 2^n ≥ m',
       match: t => /(\d+)\s*bit[^?]*?(\d+)\s*muc/.test(t) && /duoc hay khong|co duoc/.test(t),
-      solve: t => { const m = t.match(/(\d+)\s*bit[^?]*?(\d+)\s*muc/); const n = exNum(m[1]), lv = exNum(m[2]); const ok = 2 ** n >= lv; return { steps: [`2^${n} = ${2 ** n} ${ok ? '≥' : '<'} ${lv}`], result: ok ? 'Được' : 'Không' }; }
+      solve: t => {
+        const m = t.match(/(\d+)\s*bit[^?]*?(\d+)\s*muc/); const n = exNum(m[1]), lv = exNum(m[2]); const ok = 2 ** n >= lv;
+        return { steps: [
+          `${n} bit tạo được 2^${n} = ${2 ** n} mã khác nhau.`,
+          `Cần ${lv} mức, mỗi mức một mã riêng.`,
+          ok ? `${2 ** n} ≥ ${lv}: đủ mã cho mọi mức, nên ĐƯỢC.` : `${2 ** n} < ${lv}: thiếu mã, nên KHÔNG được.`
+        ], result: ok ? 'Được' : 'Không' };
+      }
     },
     {
       id: 'values-to-levels', title: 'Số mức tín hiệu cho N giá trị',
       cue: 'Đề hỏi "biểu diễn N giá trị cần ít nhất bao nhiêu mức tín hiệu".',
       formula: 'Mỗi giá trị cần một mức riêng: số mức = N',
       match: t => /bieu dien (\d+) gia tri[^?]*bao nhieu muc/.test(t),
-      solve: t => { const n = t.match(/bieu dien (\d+) gia tri/)[1]; return { steps: [`Mỗi giá trị ứng với đúng một mức, nên cần ${n} mức`], result: n }; }
+      solve: t => {
+        const n = t.match(/bieu dien (\d+) gia tri/)[1];
+        return { steps: [
+          'Mỗi giá trị phải ứng với một mức tín hiệu riêng thì bên nhận mới phân biệt được.',
+          `Có ${n} giá trị, nên cần ${n} mức.`
+        ], result: n };
+      }
     },
     {
       id: 'range-max', title: 'Giá trị lớn nhất khi mã hóa liên tiếp từ a bằng n bit',
       cue: 'Đề cho n bit, mã hóa các số tự nhiên liên tiếp bắt đầu từ a, hỏi giá trị lớn nhất.',
       formula: 'n bit có 2^n mã, nên giá trị lớn nhất = a + 2^n − 1',
       match: t => /(\d+) bit[^?]*tu nhien tu (-?\d+)[^?]*lon nhat/.test(t),
-      solve: t => { const m = t.match(/(\d+) bit[^?]*tu nhien tu (-?\d+)/); const n = exNum(m[1]), a = exNum(m[2]); const r = a + 2 ** n - 1; return { steps: [`2^${n} = ${2 ** n} giá trị liên tiếp`, `Giá trị lớn nhất = ${a} + ${2 ** n} − 1 = ${r}`], result: String(r) }; }
+      solve: t => {
+        const m = t.match(/(\d+) bit[^?]*tu nhien tu (-?\d+)/); const n = exNum(m[1]), a = exNum(m[2]); const r = a + 2 ** n - 1;
+        return { steps: [
+          `${n} bit có 2^${n} = ${2 ** n} mã, nên mã hóa được ${2 ** n} số liên tiếp.`,
+          `Bắt đầu từ ${a} thì ${2 ** n} số đó là ${a}, ${a + 1}, ..., tới số thứ ${2 ** n}.`,
+          `Số cuối cùng = số đầu + (số lượng − 1) = ${a} + ${2 ** n} − 1 = ${r}.`
+        ], result: String(r) };
+      }
     },
     {
       id: 'hamming-pair', title: 'Khoảng cách Hamming giữa hai từ mã',
@@ -3779,7 +3908,14 @@
         const words = (String(q.question).match(/[01]{4}(?:\s[01]{4})*/g) || []).map(exBits).slice(-2);
         if (words.length < 2) return null;
         const [a, b] = words; const x = [...a].map((c, i) => (c === b[i] ? '0' : '1')).join('');
-        return { steps: [`A = ${a}`, `B = ${b}`, `A XOR B = ${x}`, `Số bit 1 = ${exHamming(a, b)}`], result: String(exHamming(a, b)) };
+        const g = s => s.replace(/(.{4})(?=.)/g, '$1 ');
+        return { steps: [
+          'Khoảng cách Hamming = số vị trí mà hai từ mã có bit khác nhau.',
+          `Viết thẳng hàng: A = ${g(a)}`,
+          `B = ${g(b)}`,
+          `So từng vị trí, khác nhau ghi 1, giống ghi 0 (phép XOR): ${g(x)}`,
+          `Đếm số chữ 1: ${exHamming(a, b)}, đó là khoảng cách Hamming.`
+        ], result: String(exHamming(a, b)) };
       }
     },
     {
@@ -3792,7 +3928,11 @@
         const base = exBits(String(q.question).split(/với từ mã sau:|voi tu ma sau:|:/i).pop());
         if (!base) return null;
         const rows = (q.options || []).map(o => { const w = exBits(typeof o === 'object' ? o.text : o); return { w, d: exHamming(base, w) }; });
-        return { steps: [`Từ mã gốc ${base}, cần khoảng cách ${k}`, ...rows.map(r => `${r.w}: khác ${r.d} bit${r.d === k ? ' (chọn)' : ''}`)], result: rows.filter(r => r.d === k).map(r => r.w).join(' | ') };
+        return { steps: [
+          `Cần các từ mã khác từ mã gốc ${base} ở đúng ${k} vị trí.`,
+          'Với mỗi phương án: so từng bit với từ mã gốc và đếm số vị trí khác.',
+          ...rows.map(r => `${r.w}: khác ${r.d} vị trí${r.d === k ? ' → đúng bằng ' + k + ', CHỌN' : ''}`)
+        ], result: rows.filter(r => r.d === k).map(r => r.w).join(' | ') };
       }
     },
     {
@@ -3800,7 +3940,13 @@
       cue: 'Đề hỏi một từ mã (hoặc độ dài m) đi qua bao nhiêu nhánh của cây mã.',
       formula: 'Mỗi ký hiệu của từ mã là một nhánh: số nhánh = độ dài từ mã',
       match: t => /bao nhieu nhanh/.test(t) && /(chieu dai la (\d+)|tu ma [01 ]{4,})/.test(t),
-      solve: (t, q) => { const m = t.match(/chieu dai la (\d+)/); const len = m ? exNum(m[1]) : exBits(String(q.question).match(/[01][01 ]{3,}[01]/)?.[0]).length; return { steps: [`Độ dài từ mã = ${len}`], result: String(len) }; }
+      solve: (t, q) => {
+        const m = t.match(/chieu dai la (\d+)/); const len = m ? exNum(m[1]) : exBits(String(q.question).match(/[01][01 ]{3,}[01]/)?.[0]).length;
+        return { steps: [
+          'Trên cây mã, đi từ gốc xuống: mỗi bit của từ mã là một lần rẽ, tức đi qua một nhánh.',
+          `Từ mã dài ${len} bit nên đi qua ${len} nhánh.`
+        ], result: String(len) };
+      }
     },
     {
       id: 'basis-count', title: 'Từ mã cơ sở và số từ mã của bộ mã',
@@ -3809,9 +3955,20 @@
       match: t => /tu ma co so/.test(t) && /(toi da bao nhieu tu ma|gom (\d+) tu ma)/.test(t),
       solve: (t, q) => {
         const g = t.match(/gom (\d+) tu ma/);
-        if (g) { const n = exNum(g[1]); const k = exLog2Ceil(n); return { steps: [`N = ${n}`, `2^${k - 1} = ${2 ** (k - 1)} < ${n} ≤ 2^${k} = ${2 ** k}`], result: String(k) }; }
+        if (g) {
+          const n = exNum(g[1]); const k = exLog2Ceil(n);
+          return { steps: [
+            'Mỗi từ mã cơ sở được chọn có hoặc không khi cộng (XOR), nên k từ mã cơ sở sinh ra 2^k từ mã.',
+            `Cần đủ ${n} từ mã: tìm k nhỏ nhất mà 2^k ≥ ${n}.`,
+            `2^${k - 1} = ${2 ** (k - 1)} chưa đủ, 2^${k} = ${2 ** k} đủ, nên cần ${k} từ mã cơ sở.`
+          ], result: String(k) };
+        }
         const k = (String(q.question).match(/[01]{3,}/g) || []).length;
-        return k ? { steps: [`Có ${k} từ mã cơ sở`, `2^${k} = ${2 ** k} tổ hợp XOR`], result: String(2 ** k) } : null;
+        return k ? { steps: [
+          `Đề cho ${k} từ mã cơ sở.`,
+          'Mỗi từ mã cơ sở được chọn có hoặc không khi cộng XOR, nên có 2 × 2 × ... = 2^k cách tổ hợp.',
+          `2^${k} = ${2 ** k} từ mã (kể cả từ mã toàn 0).`
+        ], result: String(2 ** k) } : null;
       }
     },
     {
@@ -3819,7 +3976,14 @@
       cue: 'Đề cho khoảng thời gian [a, b] và bước (giá trị) lấy mẫu h, hỏi "bao nhiêu giá trị mẫu".',
       formula: 'Số mẫu = (b − a) / h + 1 (tính cả hai đầu mút)',
       match: t => /\[(-?[\d.]+),\s*(-?[\d.]+)\]/.test(t) && /lay mau la ([\d.]+)/.test(t) && /gia tri mau/.test(t),
-      solve: t => { const r = t.match(/\[(-?[\d.]+),\s*(-?[\d.]+)\]/); const a = exNum(r[1]), b = exNum(r[2]); const h = exNum(t.match(/lay mau la ([\d.]+)/)[1]); const n = Math.floor((b - a) / h + 1e-9) + 1; return { steps: [`(${exFmt(b)} − (${exFmt(a)})) / ${exFmt(h)} = ${exFmt((b - a) / h)}`, `Cộng 1 cho điểm đầu: ${n} mẫu`], result: String(n) }; }
+      solve: t => {
+        const r = t.match(/\[(-?[\d.]+),\s*(-?[\d.]+)\]/); const a = exNum(r[1]), b = exNum(r[2]); const h = exNum(t.match(/lay mau la ([\d.]+)/)[1]); const n = Math.floor((b - a) / h + 1e-9) + 1;
+        return { steps: [
+          `Lấy mẫu tại ${exFmt(a)}, ${exFmt(a + h)}, ${exFmt(a + 2 * h)}, ... cho tới ${exFmt(b)} (cách đều ${exFmt(h)}).`,
+          `Độ dài đoạn: ${exFmt(b)} − (${exFmt(a)}) = ${exFmt(b - a)}; chia cho bước: ${exFmt(b - a)} / ${exFmt(h)} = ${exFmt((b - a) / h)} khoảng.`,
+          `Số điểm luôn nhiều hơn số khoảng 1 (giống hàng rào: 3 khoảng có 4 cọc), nên ${Math.floor((b - a) / h + 1e-9)} + 1 = ${n} mẫu.`
+        ], result: String(n) };
+      }
     },
     {
       id: 'pcm-amplitudes', title: 'PCM: số giá trị biên độ và số bit sau lượng tử',
@@ -3831,10 +3995,18 @@
         const qm = t.match(/buoc luong tu la ([\d.]+)/); const step = qm ? exNum(qm[1]) : 0;
         const ts = exSamples(a, b, h); const vals = ts.map(x => Math.round(exPcmF(x) * 1e6) / 1e6);
         const used = step ? vals.map(v => exQuant(v, step)) : vals; const distinct = [...new Set(used)].sort((x, y) => y - x);
-        const steps = [`Theo hình: f(t) = 0.2t² − 0.2t + 1`, `Mẫu t: ${ts.map(exFmt).join(', ')}`, `f(t): ${vals.map(exFmt).join(', ')}`];
-        if (step) steps.push(`Làm tròn về bội của ${exFmt(step)}: ${used.map(exFmt).join(', ')}`);
-        steps.push(`Giá trị khác nhau (${distinct.length}): ${distinct.map(exFmt).join(', ')}`);
-        if (/bao nhieu bit/.test(t)) { const k = exLog2Ceil(distinct.length); steps.push(`⌈log₂ ${distinct.length}⌉ = ${k} bit`); return { steps, result: String(k) }; }
+        const steps = [
+          'Hàm trong hình: f(t) = 0.2t² − 0.2t + 1.',
+          `Bước 1 (lấy mẫu): các thời điểm t = ${ts.map(exFmt).join(', ')} (từ ${exFmt(a)} tới ${exFmt(b)}, cách ${exFmt(h)}).`,
+          `Bước 2 (tính biên độ): thay từng t vào f(t), ví dụ f(${exFmt(ts[0])}) = 0.2·${exP(ts[0])}² − 0.2·${exP(ts[0])} + 1 = ${exFmt(vals[0])}. Kết quả: ${vals.map(exFmt).join(', ')}.`
+        ];
+        if (step) steps.push(`Bước 3 (lượng tử): làm tròn mỗi giá trị về bội gần nhất của ${exFmt(step)}: ${used.map(exFmt).join(', ')}.`);
+        steps.push(`Bỏ các giá trị trùng nhau, còn ${distinct.length} giá trị biên độ khác nhau: ${distinct.map(exFmt).join(', ')}.`);
+        if (/bao nhieu bit/.test(t)) {
+          const k = exLog2Ceil(distinct.length);
+          steps.push(`Mỗi giá trị cần một mã nhị phân riêng: tìm k nhỏ nhất mà 2^k ≥ ${distinct.length}. 2^${k} = ${2 ** k} đủ, nên cần ${k} bit.`);
+          return { steps, result: String(k) };
+        }
         return { steps, result: String(distinct.length) };
       }
     },
@@ -3843,14 +4015,30 @@
       cue: 'Đề cho chu kỳ lấy mẫu T và điểm bắt đầu s, chọn các giá trị cần lấy mẫu.',
       formula: 'Lấy mẫu tại s, s + T, s + 2T, ...',
       match: t => /chu ki lay mau la ([\d.]+)[^?]*bat dau lay mau tu (-?[\d.]+)/.test(t),
-      solve: (t, q) => { const m = t.match(/chu ki lay mau la ([\d.]+)[^?]*bat dau lay mau tu (-?[\d.]+)/); const T = exNum(m[1]), s = exNum(m[2]); const ok = (q.options || []).map(o => exNum(typeof o === 'object' ? o.text : o)).filter(x => Number.isFinite(x) && x >= s && Math.abs((x - s) / T - Math.round((x - s) / T)) < 1e-9); return { steps: [`Dãy mẫu: ${s}, ${s + T}, ${s + 2 * T}, ...`], result: ok.join(' | ') }; }
+      solve: (t, q) => {
+        const m = t.match(/chu ki lay mau la ([\d.]+)[^?]*bat dau lay mau tu (-?[\d.]+)/); const T = exNum(m[1]), s = exNum(m[2]);
+        const ok = (q.options || []).map(o => exNum(typeof o === 'object' ? o.text : o)).filter(x => Number.isFinite(x) && x >= s && Math.abs((x - s) / T - Math.round((x - s) / T)) < 1e-9);
+        return { steps: [
+          `Bắt đầu tại ${s}, cứ mỗi chu kỳ ${T} lấy một mẫu: ${s}, ${s + T}, ${s + 2 * T}, ${s + 3 * T}, ...`,
+          `Một phương án đúng khi (giá trị − ${s}) chia hết cho ${T} và không nhỏ hơn ${s}.`,
+          `Các phương án thỏa: ${ok.join(', ') || 'không có'}.`
+        ], result: ok.join(' | ') };
+      }
     },
     {
       id: 'quantize-interval', title: 'Giá trị được lượng tử về một mức',
       cue: 'Đề hỏi các giá trị được lượng tử thành v với bước lượng tử Δ.',
       formula: 'x được lượng tử thành v khi |x − v| ≤ Δ/2, tức x thuộc [v − Δ/2, v + Δ/2]',
       match: t => /luong tu thanh (-?[\d.]+)[^?]*buoc luong tu la ([\d.]+)/.test(t),
-      solve: (t, q) => { const m = t.match(/luong tu thanh (-?[\d.]+)[^?]*buoc luong tu la ([\d.]+)/); const v = exNum(m[1]), d = exNum(m[2]); const lo = v - d / 2, hi = v + d / 2; const ok = (q.options || []).map(o => (typeof o === 'object' ? o.text : o)).filter(o => { const x = exNum(o); return x >= lo - 1e-5 && x <= hi + 1e-5; }); return { steps: [`Khoảng [${exFmt(lo)}, ${exFmt(hi)}]`], result: ok.join(' | ') }; }
+      solve: (t, q) => {
+        const m = t.match(/luong tu thanh (-?[\d.]+)[^?]*buoc luong tu la ([\d.]+)/); const v = exNum(m[1]), d = exNum(m[2]); const lo = v - d / 2, hi = v + d / 2;
+        const ok = (q.options || []).map(o => (typeof o === 'object' ? o.text : o)).filter(o => { const x = exNum(o); return x >= lo - 1e-5 && x <= hi + 1e-5; });
+        return { steps: [
+          `Lượng tử = làm tròn về mức gần nhất. Các mức cách nhau ${exFmt(d)}, nên một giá trị về mức ${exFmt(v)} khi nó cách ${exFmt(v)} không quá nửa bước = ${exFmt(d / 2)}.`,
+          `Khoảng hợp lệ: từ ${exFmt(v)} − ${exFmt(d / 2)} = ${exFmt(lo)} đến ${exFmt(v)} + ${exFmt(d / 2)} = ${exFmt(hi)}.`,
+          `Các phương án nằm trong khoảng đó: ${ok.join(', ') || 'không có'}.`
+        ], result: ok.join(' | ') };
+      }
     },
     {
       id: 'linear-quant', title: 'Lượng tử tín hiệu tuyến tính y = a·x + b',
@@ -3860,8 +4048,13 @@
       solve: t => {
         const m = t.match(/y = (-?[\d.]+)\*x\s*([+-])\s*([\d.]+)/); const a = exNum(m[1]), b = (m[2] === '-' ? -1 : 1) * exNum(m[3]);
         const r = t.match(/\((-?\d+);\s*(-?\d+)\)/); const x1 = exNum(r[1]) + 1, x2 = exNum(r[2]) - 1; const step = exNum((t.match(/buoc luong tu bang ([\d.]+)/) || [0, 1])[1]);
-        const y1 = a * x1 + b, y2 = a * x2 + b; const want = /lon nhat/.test(t) ? Math.max(y1, y2) : Math.min(y1, y2);
-        return { steps: [`x nguyên từ ${x1} đến ${x2}`, `y(${x1}) = ${exFmt(y1)}, y(${x2}) = ${exFmt(y2)}`, `${/lon nhat/.test(t) ? 'Lớn nhất' : 'Nhỏ nhất'} ${exFmt(want)} làm tròn về bội ${exFmt(step)}: ${exFmt(exQuant(want, step))}`], result: exFmt(exQuant(want, step)) };
+        const y1 = a * x1 + b, y2 = a * x2 + b; const big = /lon nhat/.test(t); const want = big ? Math.max(y1, y2) : Math.min(y1, y2);
+        return { steps: [
+          `Khoảng (${r[1]}; ${r[2]}) là khoảng MỞ nên không lấy hai đầu: x nguyên chạy từ ${x1} đến ${x2}.`,
+          `y = ${exFmt(a)}·x ${b < 0 ? '−' : '+'} ${exFmt(Math.abs(b))} là đường thẳng, nên lớn nhất và nhỏ nhất nằm ở hai đầu x.`,
+          `y(${x1}) = ${exFmt(a)}·${exP(x1)} ${b < 0 ? '−' : '+'} ${exFmt(Math.abs(b))} = ${exFmt(y1)}; y(${x2}) = ${exFmt(a)}·${exP(x2)} ${b < 0 ? '−' : '+'} ${exFmt(Math.abs(b))} = ${exFmt(y2)}.`,
+          `${big ? 'Lớn nhất' : 'Nhỏ nhất'} là ${exFmt(want)}; làm tròn về bội gần nhất của bước ${exFmt(step)} được ${exFmt(exQuant(want, step))}.`
+        ], result: exFmt(exQuant(want, step)) };
       }
     },
     {
@@ -3877,14 +4070,36 @@
         if (A == null || B == null) { const ns = (t.match(/\d+(?= goi)/g) || []).map(exNum); [A, B] = [A ?? ns[0], B ?? ns[1]]; }
         if (!Number.isFinite(A) || !Number.isFinite(B)) return null;
         const mx = Math.max(A, B);
-        if (/don cong/.test(t)) { const fromB = /(don cong (tu )?(khoi phat )?tu b|tu b toi a|tu b den a)/.test(t); const r = fromB ? B : A; return { steps: [`Đơn công từ ${fromB ? 'B' : 'A'}: chỉ bên này phát`, `Số lần = ${r}`], result: String(r) }; }
+        if (/don cong/.test(t)) {
+          const fromB = /(don cong (tu )?(khoi phat )?tu b|tu b toi a|tu b den a)/.test(t); const r = fromB ? B : A;
+          return { steps: [
+            `A có ${A} gói, B có ${B} gói.`,
+            `Đơn công = đường truyền MỘT chiều (như đài phát thanh): chỉ ${fromB ? 'B' : 'A'} được phát, bên kia chỉ nghe.`,
+            `Nên số lần phát = số gói của ${fromB ? 'B' : 'A'} = ${r}.`
+          ], result: String(r) };
+        }
         if (/ban song cong/.test(t)) {
           const starter = /khoi phat tu b/.test(t) ? 'B' : 'A'; const sv = starter === 'A' ? A : B, ov = starter === 'A' ? B : A;
           const r = 2 * mx - (sv > ov ? 1 : 0);
-          return { steps: [`A = ${A}, B = ${B}, khởi phát từ ${starter}`, `Phát luân phiên, bên hết gói gửi gói trả lời: 2 × ${mx} = ${2 * mx}`, sv > ov ? `Bên khởi phát có nhiều gói hơn nên lượt cuối không cần trả lời: ${2 * mx} − 1 = ${r}` : `Bên khởi phát không nhiều gói hơn nên giữ ${r}`], result: String(r) };
+          return { steps: [
+            `A có ${A} gói, B có ${B} gói, ${starter} phát trước.`,
+            'Bán song công = hai chiều nhưng KHÔNG cùng lúc (như bộ đàm): hai bên thay phiên, mỗi lượt một bên phát một gói.',
+            `Bên hết dữ liệu trước vẫn phải gửi gói trả lời để bên kia phát tiếp, nên cuộc trao đổi kéo dài ${mx} vòng, mỗi vòng 2 lần phát: 2 × ${mx} = ${2 * mx}.`,
+            sv > ov
+              ? `${starter} (bên phát trước) có nhiều gói hơn: gói cuối của ${starter} không cần ai trả lời nữa, bớt 1: ${2 * mx} − 1 = ${r}.`
+              : `Bên phát trước không nhiều gói hơn, lượt cuối là của bên kia nên giữ nguyên ${r}.`
+          ], result: String(r) };
         }
-        if (/goi tin duoc truyen/.test(t)) return { steps: [`Song công: mỗi lượt hai bên cùng phát 1 gói (gói dữ liệu hoặc gói trả lời)`, `2 × max(${A}, ${B}) = ${2 * mx}`], result: String(2 * mx) };
-        return { steps: [`Song công: hai bên phát cùng lúc`, `Số lần = max(${A}, ${B}) = ${mx}`], result: String(mx) };
+        if (/goi tin duoc truyen/.test(t)) return { steps: [
+          `A có ${A} gói, B có ${B} gói.`,
+          'Song công = hai chiều CÙNG lúc (như gọi điện thoại): mỗi lượt cả hai bên cùng phát một gói (gói dữ liệu, hoặc gói trả lời nếu đã hết dữ liệu).',
+          `Cần ${mx} lượt cho bên nhiều gói hơn phát hết; mỗi lượt có 2 gói trên đường truyền: 2 × ${mx} = ${2 * mx} gói.`
+        ], result: String(2 * mx) };
+        return { steps: [
+          `A có ${A} gói, B có ${B} gói.`,
+          'Song công = hai chiều CÙNG lúc (như gọi điện thoại): hai bên phát song song, không phải chờ nhau.',
+          `Số lần phát bằng số gói của bên nhiều hơn: max(${A}, ${B}) = ${mx}.`
+        ], result: String(mx) };
       }
     },
     {
@@ -3894,14 +4109,20 @@
       match: t => /di bo/.test(t) && /(bao nhieu bit|bao (nhieu )?giay|toi thieu|toi da|bao nhieu lan truyen)/.test(t) && !/so bit parity trong mot lan truyen/.test(t),
       solve: t => {
         const nm = t.match(/(\d+) ky tu/); const n = nm ? exNum(nm[1]) : 1;
-        let per;
-        if (/toi thieu/.test(t)) per = 7; else if (/toi da/.test(t) && !/bang/.test(t)) per = 12;
-        else if (/parity[, ]+bit stop bang voi bit start|parity, bit stop bang/.test(t)) per = 1 + 8 + 1 + 1;
-        else if (/bang nhau va khac voi bit start/.test(t)) per = 1 + 8 + 2 + 2;
+        let per, why;
+        if (/toi thieu/.test(t)) { per = 7; why = 'Ít nhất: 1 start + 5 dữ liệu + 0 parity + 1 stop = 7 bit.'; }
+        else if (/toi da/.test(t) && !/bang/.test(t)) { per = 12; why = 'Nhiều nhất: 1 start + 8 dữ liệu + 1 parity + 2 stop = 12 bit.'; }
+        else if (/parity[, ]+bit stop bang voi bit start|parity, bit stop bang/.test(t)) { per = 1 + 8 + 1 + 1; why = 'Parity và stop bằng số bit start (1 bit): 1 start + 8 dữ liệu + 1 parity + 1 stop = 11 bit.'; }
+        else if (/bang nhau va khac voi bit start/.test(t)) { per = 1 + 8 + 2 + 2; why = 'Parity và stop bằng nhau, khác start nên mỗi loại 2 bit: 1 start + 8 dữ liệu + 2 parity + 2 stop = 13 bit.'; }
         if (!per) return null;
-        const bits = per * n; const steps = [`Mỗi ký tự ${per} bit`, `${n} ký tự × ${per} = ${bits} bit`];
-        if (/giay/.test(t)) { const v = exNum((t.match(/van toc phat la (\d+)/) || [0, 0])[1]); if (v) { steps.push(`${bits} / ${v} = ${exFmt(bits / v)} giây`); return { steps, result: exFmt(bits / v) }; } }
-        if (/bao nhieu lan truyen/.test(t)) return { steps: [`Mỗi ký tự là một lần truyền`], result: String(n) };
+        const bits = per * n;
+        const steps = [
+          'Dị bộ: mỗi ký tự được gói riêng thành một khung = bit start (báo bắt đầu) + bit dữ liệu + bit parity (kiểm lỗi, có thể không có) + bit stop (báo kết thúc).',
+          why,
+          `${n} ký tự × ${per} bit = ${bits} bit.`
+        ];
+        if (/giay/.test(t)) { const v = exNum((t.match(/van toc phat la (\d+)/) || [0, 0])[1]); if (v) { steps.push(`Thời gian = số bit / tốc độ phát = ${bits} / ${v} = ${exFmt(bits / v)} giây.`); return { steps, result: exFmt(bits / v) }; } }
+        if (/bao nhieu lan truyen/.test(t)) return { steps: [steps[0], `Mỗi ký tự đi trong một khung riêng, tức một lần truyền: ${n} ký tự là ${n} lần.`], result: String(n) };
         return { steps, result: String(bits) };
       }
     },
@@ -3956,7 +4177,7 @@
 
   // Dạng nhận diện bằng kiến thức (đọc hình mã đường, mô hình OSI...): không tính số nhưng có quy tắc nhận diện.
   const EXPLAIN_TIPS = [
-    { id: 'line-code', title: 'Mã đường: nhận diện, cách đọc và mẹo nhớ', match: t => /ma duong|tu ma nhi phan duoc bieu dien theo ma duong|doc tu ma tai vi tri/.test(t),
+    { id: 'line-code', title: 'Mã đường: nhận diện, cách đọc và mẹo nhớ', match: t => /ma duong|tu ma nhi phan duoc bieu dien theo ma duong|doc tu ma tai vi tri/.test(t), solve: solveLineCode,
       cue: 'Đề có hình dạng sóng (đường gấp khúc lên xuống theo từng ô bit) và hỏi tên loại mã, hỏi dãy bit, hoặc hỏi tính chất (+V, −V, space) của các mã Unipolar, Polar, Bipolar, Manchester, HDB3.',
       formula: 'Unipolar: 1 = +V, 0 = 0V. Polar: 1 = +V, 0 = −V. Bipolar (AMI): 0 = 0V, mỗi bit 1 đảo dấu luân phiên +V, −V. Manchester (giáo trình): 1 = +V xuống −V, 0 = −V lên +V, ô nào cũng nhảy ở giữa. HDB3: như Bipolar nhưng 4 số 0 liên tiếp thay bằng 000V hoặc B00V.',
       waves: { bits: '10110000', schemes: ['unipolar', 'polar', 'bipolar', 'manchester', 'hdb3'] },
@@ -4021,7 +4242,10 @@
       } catch (_) { /* dạng khớp nhưng đề lệch mẫu: bỏ qua, thử dạng khác */ }
     }
     const tip = EXPLAIN_TIPS.find(x => x.match(t));
-    return tip ? { id: tip.id, title: tip.title, cue: tip.cue, formula: tip.formula, steps: [], result: '', sections: tip.sections || [], waves: tip.waves || null } : null;
+    if (!tip) return null;
+    let solved = null;
+    try { solved = tip.solve ? tip.solve(t, q) : null; } catch (_) { solved = null; }
+    return { id: tip.id, title: tip.title, cue: tip.cue, formula: tip.formula, steps: solved?.steps || [], result: solved?.result || '', sections: tip.sections || [], waves: tip.waves || null };
   }
   const EXPLAIN_HANDBOOK = [...EXPLAIN_FAMILIES, ...EXPLAIN_TIPS].map(({ id, title, cue, formula, sections, waves }) => ({ id, title, cue, formula, sections: sections || [], waves: waves || null }));
 

@@ -6485,6 +6485,10 @@
 
   /* --- In-App What's New Changelog Modal --- */
   const CHANGELOG_ENTRIES = {
+    '3.4.54': [
+      { group: 'Loi giai de hieu cho moi dang tinh toan', items: ['Viet lai cac buoc cua 18 dang tinh: noi ro vi sao lam vay (vd k bit tao 2^k ma, so diem nhieu hon so khoang 1, don cong / ban song cong / song cong vi nhu dai phat thanh / bo dam / dien thoai)', 'Dap so khong doi o ca 164 cau'] },
+      { group: 'Ma duong: nhan dien va vi sao ra dap an tung cau', items: ['10 hinh dang song trong Kho da duoc doc: moi cau ghi ro hinh la ma gi (Unipolar, Polar, Bipolar, Manchester, HDB3), doc tung o va ra day bit', 'Cau hoi tinh chat (+V, -V, space) giai thich vi sao chon tung ma; khop du cac cau da chot', 'Cau #2177, #2178 ve chua dung luat HDB3: hien ca hai cach doc va nhac kiem tra lai'] }
+    ],
     '3.4.53': [
       { group: 'Sua dien sai cau noi cot', items: ['Trang LMS xao thu tu cot B moi luot; truoc day tool dien theo so thu tu cot B cua lan chup cu nen lech cap du Kho da chot', 'Nay dien, hien thi va dien trong Luyen tap theo noi dung chu cua tung cap (vd Tuyen tinh -> Movie), khong phu thuoc so thu tu'] }
     ],
@@ -6702,10 +6706,10 @@
 
   let activeChangelog = null;
 
-  function openChangelogModal(version = '3.4.53', opts = {}) {
+  function openChangelogModal(version = '3.4.54', opts = {}) {
     if (!hasDom()) return null;
     if (activeChangelog) activeChangelog.close();
-    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.53'];
+    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.54'];
 
     const backdrop = document.createElement('div');
     backdrop.className = 'qm-modal-backdrop';
