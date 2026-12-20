@@ -183,3 +183,21 @@ test('cleanTopic collapses concatenated duplicates and splitBanks heals incomple
   const keptUniqueAns = Q.splitBanks(Q.bankFrom({}, [legAnswered]), Q.rawBankFrom({}, [idA, idB]));
   assert.equal(keptUniqueAns.all.length, 3);
 });
+
+test('rekeyMatchPairs maps a stored match answer onto a page whose column B was reshuffled, by text', () => {
+  const Q = require(path.join(__dirname, '../extension/quiz-core.js'));
+  const colA = [{ key: 'a', text: 'Tham gia tích cực' }, { key: 'b', text: 'Tuyến tính' }, { key: 'c', text: 'Hình ảnh chuyển động' }, { key: 'd', text: 'Mô hình dạy' }];
+  // Đáp án đã chốt: chữ đúng, nhưng số cột B là của một lần chụp khác.
+  const value = { pairs: [
+    { a: 'a', b: '1', colA: 'Tham gia tích cực', colB: 'interactive media' },
+    { a: 'b', b: '2', colA: 'Tuyến tính', colB: 'Movie' },
+    { a: 'c', b: '3', colA: 'Hình ảnh chuyển động', colB: 'Animation' },
+    { a: 'd', b: '4', colA: 'Mô hình dạy', colB: 'Simulation' }
+  ] };
+  const page = { type: 'match', matchData: { colA, colB: [{ key: '1', text: 'interactive media' }, { key: '2', text: 'Simulation' }, { key: '3', text: 'Movie' }, { key: '4', text: 'Animation' }] } };
+  assert.deepEqual(Q.rekeyMatchPairs(page, value).map(p => `${p.a}-${p.b}`), ['a-1', 'b-3', 'c-4', 'd-2']);
+  // Đáp án chỉ có số: dùng bản câu được lưu (ref) để biết chữ, rồi đổi sang số của trang hiện tại.
+  const ref = { matchData: { colA, colB: [{ key: '1', text: 'Animation' }, { key: '2', text: 'Simulation' }, { key: '3', text: 'interactive media' }, { key: '4', text: 'Movie' }] } };
+  const keysOnly = { pairs: [{ a: 'a', b: '3' }, { a: 'b', b: '4' }, { a: 'c', b: '1' }, { a: 'd', b: '2' }] };
+  assert.deepEqual(Q.rekeyMatchPairs(page, keysOnly, ref).map(p => `${p.a}-${p.b}`), ['a-1', 'b-3', 'c-4', 'd-2']);
+});
