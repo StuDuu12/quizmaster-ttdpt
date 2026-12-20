@@ -762,12 +762,17 @@
       let newlyLocked = 0;
       let newlyFlaggedWrong = 0;
       if (isFreshPending) {
-        pending.recorded = true;
+        pending.recorded = true; // chỉ chặn chạy lặp trong trang này; chỉ đánh dấu "đã ghi" trong kho SAU khi ghi thành công
         const attempt = { ...pending, ...score, scoreParserVersion: 2, recordedAt: new Date().toISOString() };
         if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
-          await chrome.runtime.sendMessage({ type: 'quizmaster_pending_mark_recorded', snap: pending }).catch(() => {});
-          const res = await chrome.runtime.sendMessage({ type: 'quizmaster_record_attempt', attempt }).catch(() => null);
+          // Service worker có thể đang ngủ: thử lại tối đa 3 lần; lượt có id cố định nên ghi lặp không bị đếm đôi.
+          let res = null;
+          for (let i = 0; i < 3 && !res?.ok; i++) {
+            res = await chrome.runtime.sendMessage({ type: 'quizmaster_record_attempt', attempt }).catch(() => null);
+            if (!res?.ok) await new Promise(r => setTimeout(r, 700 * (i + 1)));
+          }
           if (res?.ok) {
+            await chrome.runtime.sendMessage({ type: 'quizmaster_pending_mark_recorded', snap: pending }).catch(() => {});
             newlyLocked = Number(res.newlyLocked) || 0;
             const newlyUnlocked = Number(res.newlyUnlocked) || 0;
             newlyFlaggedWrong = Number(res.newlyFlaggedWrong) || 0;
@@ -777,12 +782,19 @@
             if (newlyFlaggedWrong) parts.push(`loại trừ +${newlyFlaggedWrong} đáp án sai`);
             if (lockoutNote) parts.push(lockoutNote);
             showToast(parts.join(' - '), lockoutNote ? 7000 : 5500);
-          } else if (lockoutNote) {
-            showToast(lockoutNote, 6500);
+          } else {
+            showToast(`Chưa ghi được lượt ${score.scorePct}% vào Lịch sử (${res?.error || 'không liên lạc được với Extension'}). Tải lại trang kết quả này trong 30 phút để ghi lại.`, 9000);
+            if (lockoutNote) showToast(lockoutNote, 6500);
           }
         }
-      } else if (lockoutNote) {
-        showToast(lockoutNote, 6500);
+      } else {
+        // Trang điểm nhưng không có bài làm tương ứng: không thể ghi lượt (thiếu từng câu đã chọn). Báo rõ thay vì im lặng, mỗi trang một lần.
+        const noPendKey = `qm_nopending_${location.pathname}_${score.scorePct}_${score.correct}`;
+        let seenNo = false;
+        try { seenNo = sessionStorage.getItem(noPendKey) === '1'; sessionStorage.setItem(noPendKey, '1'); } catch {}
+        const noPendMsg = `Điểm ${score.scorePct}% chưa vào Lịch sử: không tìm thấy bài làm vừa nộp (cần làm bài khi QuizMaster đang bật và nộp trong 30 phút).`;
+        if (lockoutNote) showToast(lockoutNote, 6500);
+        if (!seenNo) showToast(noPendMsg, 8000);
       }
       if (isScorePage || isFreshPending) {
         reportRunnerEvent('score_recorded', {
