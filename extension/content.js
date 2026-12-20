@@ -1093,6 +1093,7 @@
     return `<details class="qm-explain-hud"${hudExplainOpen ? ' open' : ''}><summary>Giải thích: ${escapeHud(e.title)}${e.result ? ` <b>= ${escapeHud(e.result)}</b>` : ''}</summary>`
       + `<p><b>Nhận diện:</b> ${escapeHud(e.cue)}</p><p><b>Công thức:</b> ${escapeHud(e.formula)}</p>`
       + (e.steps.length ? `<ol>${e.steps.map(s => `<li>${escapeHud(s)}</li>`).join('')}</ol>` : '')
+      + (e.sections || []).map(sec => `<p><b>${escapeHud(sec.title)}</b></p><ul>${(sec.items || []).map(x => `<li>${escapeHud(x)}</li>`).join('')}</ul>`).join('')
       + (diff ? `<p class="qm-explain-hud-warn">Kho ghi "${escapeHud(kho)}", khác kết quả tính "${escapeHud(e.result)}".</p>` : '')
       + '</details>';
   }

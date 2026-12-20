@@ -1539,3 +1539,18 @@ test('explainQuestion recognises Xử lý dữ liệu problem families and compu
   assert.equal(ex('Đâu là thuộc tính của đa phương tiện?'), null);
   assert.ok(QuizVerifier.EXPLAIN_HANDBOOK.length >= 15);
 });
+
+test('explainQuestion: exchange-time reads figure data and matches locked Kho answers', () => {
+  const stem = n => `1 gói tin có dung lượng là 300B. Tốc độ phát của thiết bị nguồn là 16000bps, thời gian xử lý một gói tin là 2.5 ms. Hỏi để phát thời gian để A và B trao đổi xong dữ liệu là bao nhiêu ms? (A và B trao đổi dữ liệu theo hình mô tả và ${n})`;
+  const a = QuizVerifier.explainQuestion({ question: stem('A có 12 gói tin'), images: ['https://learning2ne1.com/images/65ab36f59ddc8118f00ec3d4144ad0d5e5a28fa7656fcbd3f3cea9.34289283.png'] });
+  assert.equal(a.id, 'exchange-time');
+  assert.equal(a.result, '4158.6');
+  const b = QuizVerifier.explainQuestion({ question: stem('A có 10 gói tin'), images: ['https://learning2ne1.com/images/2c690af7fbe8c2fb990d96a1ce5d4eeb56c44e73656fbfc8773955.84919856.png'] });
+  assert.equal(b.result, '3380.24');
+  const unknown = QuizVerifier.explainQuestion({ question: stem('A có 10 gói tin'), images: [] });
+  assert.equal(unknown.id, 'exchange-time');
+  assert.equal(unknown.result, '');
+  const lc = QuizVerifier.explainQuestion({ question: 'Đây là biểu diễn của loại mã đường nào?' });
+  assert.equal(lc.id, 'line-code');
+  assert.ok(lc.sections.length >= 3 && lc.waves.schemes.includes('hdb3'));
+});

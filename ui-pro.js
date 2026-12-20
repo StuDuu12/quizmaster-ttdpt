@@ -6485,6 +6485,10 @@
 
   /* --- In-App What's New Changelog Modal --- */
   const CHANGELOG_ENTRIES = {
+    '3.4.52': [
+      { group: 'Giai thich chi tiet: thoi gian A va B trao doi xong', items: ['Tung buoc: doc de, doc hinh (so goi ben kia, goi tra loi, khoang cach), dem so lan truyen, thoi gian phat goi du lieu va goi tra loi, tre lan truyen, cong lai', 'So lieu trong hinh cua 15 hinh trong Kho da duoc doc san; ket qua khop du 15 cau da chot'] },
+      { group: 'Ma duong: nhan dien, cach doc va meo nho', items: ['Huong dan nhan dien 5 loai ma (Unipolar, Polar, Bipolar, Manchester, HDB3), cach doc ra day bit, meo nho va bang tinh chat hay hoi', 'Kem hinh song mau cung mot day bit ve theo tung ma; co trong the cau hoi va So tay cach giai'] }
+    ],
     '3.4.51': [
       { group: 'Lich su luot: nut Tai lai va tu cap nhat', items: ['Them nut Tai lai o tab Lich su luot: doc lai luot moi nhat, dong bo nhom, giai lai he luot de chot cau theo luot 100%', 'Tu cap nhat khi co luot moi (luot vua nop hien ngay), khi quay lai tab trinh duyet va moi 20 giay luc dang xem Lich su'] },
       { group: 'Ghi luot khi nop bai chac chan hon', items: ['Ghi luot thu lai toi 3 lan neu Extension dang ngu; chi danh dau da ghi sau khi ghi thanh cong, tai lai trang diem trong 30 phut se ghi lai', 'Neu trang diem khong co bai lam tuong ung se bao ro ly do thay vi im lang'] }
@@ -6695,10 +6699,10 @@
 
   let activeChangelog = null;
 
-  function openChangelogModal(version = '3.4.51', opts = {}) {
+  function openChangelogModal(version = '3.4.52', opts = {}) {
     if (!hasDom()) return null;
     if (activeChangelog) activeChangelog.close();
-    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.51'];
+    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.52'];
 
     const backdrop = document.createElement('div');
     backdrop.className = 'qm-modal-backdrop';

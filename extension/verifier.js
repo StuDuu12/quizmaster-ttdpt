@@ -3714,6 +3714,26 @@
   const exSamples = (a, b, h) => { const n = Math.floor((b - a) / h + 1e-9) + 1; return Array.from({ length: n }, (_, i) => Math.round((a + i * h) * 1e6) / 1e6); };
   const exQuant = (v, step) => Math.round(Math.round(v / step) * step * 1e6) / 1e6;
 
+  // Số liệu đọc từ hình của nhóm câu "thời gian A và B trao đổi xong" (khóa theo tên ảnh; đã xem từng hình, khớp đủ các câu đã chốt).
+  const EX_FIGURES = {
+    '65ab36f5': { other: 15, dist: 30000, v: 2.5e8, reply: 20 }, 'c5c53d69': { other: 15, dist: 30000, v: 2.5e8, reply: 20 },
+    'f0395a83': { other: 15, dist: 30000, v: 2.5e8, reply: 20 }, '472290a2': { other: 15, dist: 30000, v: 2.5e8, reply: 20 },
+    '5575436a': { other: 15, dist: 30000, v: 2.5e8, reply: 20 }, '0ad7cdf5': { other: 15, dist: 30000, v: 2.5e8, reply: 20 },
+    '69cb3ad3': { other: 15, dist: 30000, v: 2.5e8, reply: 20 }, '40a413f7': { other: 15, dist: 30000, v: 2.5e8, reply: 20 },
+    '003655de': { other: 12, dist: 30000, v: 2.5e8, reply: 20 }, 'fdf81beb': { other: 12, dist: 30000, v: 2.5e8, reply: 20 },
+    '68bd8c1b': { other: 12, dist: 30000, v: 2.5e8, reply: 20 }, '45847cb6': { other: 12, dist: 30000, v: 2.5e8, reply: 20 },
+    '47c90239': { other: 12, dist: 2000, v: 2e8, reply: 20 }, 'dd7db1ba': { other: 12, dist: 2000, v: 2e8, reply: 20 },
+    '2c690af7': { other: 12, dist: 2000, v: 2e8, reply: 20 }
+  };
+  const exFigureOf = q => {
+    for (const im of q?.images || []) {
+      const src = typeof im === 'string' ? im : (im?.src || im?.url || '');
+      const id = (String(src).match(/\/images\/([0-9a-f]{8})/i) || [])[1];
+      if (id && EX_FIGURES[id.toLowerCase()]) return EX_FIGURES[id.toLowerCase()];
+    }
+    return null;
+  };
+
   const EXPLAIN_FAMILIES = [
     {
       id: 'levels-to-bits', title: 'Số bit cần cho N mức (N giá trị)',
@@ -3886,6 +3906,46 @@
       }
     },
     {
+      id: 'exchange-time', title: 'Thời gian A và B trao đổi xong dữ liệu (theo hình)',
+      cue: 'Đề có hình hai trạm gửi gói qua lại (mũi tên chéo zig-zag), cho dung lượng gói, tốc độ phát, thời gian xử lý một gói và số gói của MỘT bên; số gói bên kia, gói trả lời và khoảng cách nằm trong hình.',
+      formula: 'T = (số gói dữ liệu × t_phát gói dữ liệu) + (số gói trả lời × t_phát gói trả lời) + (tổng số lần truyền × (t_lan truyền + t_xử lý)). Với t_phát = dung lượng × 8 / tốc độ phát, t_lan truyền = khoảng cách / vận tốc lan truyền.',
+      match: t => /trao doi xong du lieu|thoi gian de a va b trao doi/.test(t),
+      solve: (t, q) => {
+        const L = exNum((t.match(/dung luong la ([\d.]+)\s*b\b/) || [])[1]);
+        const R = exNum((t.match(/toc do phat[^?]*?([\d.]+)\s*bps/) || [])[1]);
+        const P = exNum((t.match(/xu ly mot goi tin la ([\d.]+)\s*ms/) || [])[1]);
+        const side = t.match(/\b(a|b) co (\d+) goi/);
+        if (!(L > 0) || !(R > 0) || !(P >= 0) || !side) return null;
+        const me = side[1].toUpperCase(), other = me === 'A' ? 'B' : 'A', n = exNum(side[2]);
+        const fig = exFigureOf(q);
+        const tData = L * 8 / R * 1000;
+        const head = [
+          `Đọc đề: mỗi gói ${L} Byte, tốc độ phát ${exFmt(R)} bps, xử lý ${exFmt(P)} ms/gói, trạm ${me} có ${n} gói.`
+        ];
+        if (!fig) {
+          return { steps: [...head,
+            'Đọc hình: số gói của trạm còn lại (số ở gói cuối), kích thước gói trả lời, khoảng cách và vận tốc lan truyền.',
+            `Thời gian phát 1 gói dữ liệu: ${L} × 8 = ${L * 8} bit; ${L * 8} / ${exFmt(R)} = ${exFmt(tData / 1000)} s = ${exFmt(tData)} ms.`,
+            'Rồi thay số đọc từ hình vào công thức ở trên.'], result: '' };
+        }
+        const m = Math.max(n, fig.other), small = n <= fig.other ? me : other;
+        const replies = Math.abs(fig.other - n), dataPk = n + fig.other, txCount = dataPk + replies;
+        const tRep = fig.reply * 8 / R * 1000, tProp = fig.dist / fig.v * 1000, fixed = tProp + P;
+        const total = dataPk * tData + replies * tRep + txCount * fixed;
+        const vTxt = fig.v === 2.5e8 ? '2.5×10⁸' : fig.v === 2e8 ? '2×10⁸' : String(fig.v);
+        return { steps: [...head,
+          `Đọc hình: trạm ${other} có ${fig.other} gói (số ghi ở gói cuối), gói trả lời ${fig.reply} Byte, khoảng cách ${fig.dist >= 1000 && fig.dist % 1000 === 0 && fig.dist >= 10000 ? `${fig.dist / 1000} km = ${fig.dist} m` : `${fig.dist} m`}, vận tốc lan truyền ${vTxt} m/s.`,
+          `Cách trao đổi (bán song công, luân phiên): hai trạm thay phiên nhau phát, mỗi lần một gói. Trạm ${small} có ít gói hơn nên khi hết dữ liệu vẫn phải gửi gói trả lời ${fig.reply} Byte để trạm kia phát tiếp: ${Math.max(n, fig.other)} − ${Math.min(n, fig.other)} = ${replies} gói trả lời.`,
+          `Đếm số lần truyền: gói dữ liệu ${n} + ${fig.other} = ${dataPk}; gói trả lời ${replies}; tổng ${dataPk} + ${replies} = ${txCount} lần (bằng 2 × ${m}).`,
+          `Thời gian phát 1 gói dữ liệu: ${L} × 8 = ${L * 8} bit; ${L * 8} / ${exFmt(R)} = ${exFmt(tData / 1000)} s = ${exFmt(tData)} ms.`,
+          `Thời gian phát 1 gói trả lời: ${fig.reply} × 8 = ${fig.reply * 8} bit; ${fig.reply * 8} / ${exFmt(R)} = ${exFmt(tRep)} ms.`,
+          `Trễ lan truyền mỗi lần: ${fig.dist} / ${vTxt} = ${Math.round(tProp * 1e5) / 1e8} s = ${exFmt(tProp)} ms.`,
+          `Mỗi lần truyền đều tốn thêm lan truyền + xử lý: ${exFmt(tProp)} + ${exFmt(P)} = ${exFmt(fixed)} ms.`,
+          `Cộng lại: ${dataPk} × ${exFmt(tData)} + ${replies} × ${exFmt(tRep)} + ${txCount} × ${exFmt(fixed)} = ${exFmt(dataPk * tData)} + ${exFmt(replies * tRep)} + ${exFmt(txCount * fixed)} = ${exFmt(Math.round(total * 100) / 100)} ms.`
+        ], result: exFmt(Math.round(total * 100) / 100) };
+      }
+    },
+    {
       id: 'tx-time', title: 'Thời gian phát một gói',
       cue: 'Đề cho dung lượng gói (Byte) và tốc độ phát (bps), hỏi thời gian phát.',
       formula: 't = (dung lượng × 8) / tốc độ (giây), nhân 1000 để ra ms',
@@ -3896,9 +3956,43 @@
 
   // Dạng nhận diện bằng kiến thức (đọc hình mã đường, mô hình OSI...): không tính số nhưng có quy tắc nhận diện.
   const EXPLAIN_TIPS = [
-    { id: 'line-code', title: 'Nhận diện mã đường', match: t => /ma duong|tu ma nhi phan duoc bieu dien theo ma duong|doc tu ma tai vi tri/.test(t),
-      cue: 'Đề có hình dạng sóng hoặc hỏi tên loại mã đường.',
-      formula: 'Unipolar: 1 = +V, 0 = 0. Polar (NRZ): 1 = +V, 0 = −V. Bipolar/AMI: 0 = 0, các bit 1 đảo dấu luân phiên +V, −V. Manchester: mỗi bit có chuyển mức ở giữa chu kỳ (trở về giữa nửa chu kỳ). HDB3: như AMI nhưng thay 4 bit 0 liên tiếp bằng 000V hoặc B00V.' },
+    { id: 'line-code', title: 'Mã đường: nhận diện, cách đọc và mẹo nhớ', match: t => /ma duong|tu ma nhi phan duoc bieu dien theo ma duong|doc tu ma tai vi tri/.test(t),
+      cue: 'Đề có hình dạng sóng (đường gấp khúc lên xuống theo từng ô bit) và hỏi tên loại mã, hỏi dãy bit, hoặc hỏi tính chất (+V, −V, space) của các mã Unipolar, Polar, Bipolar, Manchester, HDB3.',
+      formula: 'Unipolar: 1 = +V, 0 = 0V. Polar: 1 = +V, 0 = −V. Bipolar (AMI): 0 = 0V, mỗi bit 1 đảo dấu luân phiên +V, −V. Manchester (giáo trình): 1 = +V xuống −V, 0 = −V lên +V, ô nào cũng nhảy ở giữa. HDB3: như Bipolar nhưng 4 số 0 liên tiếp thay bằng 000V hoặc B00V.',
+      waves: { bits: '10110000', schemes: ['unipolar', 'polar', 'bipolar', 'manchester', 'hdb3'] },
+      sections: [
+        { title: 'Bước 1. Nhận diện loại mã (nhìn hình)', items: [
+          'Đếm số mức điện áp trong hình trước tiên.',
+          'Chỉ có +V và 0V: Unipolar.',
+          'Chỉ có +V và −V, đường nằm phẳng suốt cả ô bit: Polar.',
+          'Ô bit nào cũng có một cú nhảy đúng giữa ô (nửa trên, nửa dưới): Manchester.',
+          'Có đủ 3 mức +V, 0, −V; bit 0 nằm ở 0V; các xung lần lượt đổi dấu +, −, +, −: Bipolar (đề viết "Biopolar").',
+          'Giống Bipolar nhưng có chỗ hai xung liền nhau CÙNG dấu (cố tình vi phạm luật đảo dấu) quanh một cụm 4 ô: HDB3.'
+        ] },
+        { title: 'Bước 2. Đọc ra dãy bit', items: [
+          'Chia hình thành các ô bằng nhau (mỗi ô một bit), đọc từ trái sang phải.',
+          'Unipolar: ô ở +V đọc 1, ô ở 0V đọc 0.',
+          'Polar: ô ở +V đọc 1, ô ở −V đọc 0.',
+          'Bipolar: ô có xung (dù +V hay −V) đọc 1, ô nằm ở 0V đọc 0.',
+          'Manchester: chỉ nhìn chiều nhảy ở GIỮA ô: từ +V xuống −V đọc 1, từ −V lên +V đọc 0. Cú nhảy ở ranh giới hai ô chỉ để chuẩn bị, không đọc.',
+          'HDB3: đọc như Bipolar; riêng cụm có xung vi phạm V (cùng dấu xung trước) là phần thay thế, cụm 000V hoặc B00V đọc thành 0000.'
+        ] },
+        { title: 'Mẹo nhớ như in', items: [
+          'Uni = một: chỉ dùng một phía dương, số 0 nằm sàn.',
+          'Polar = hai cực Bắc Nam: 1 ở trên, 0 ở dưới, không bao giờ nằm ở 0V.',
+          'Bipolar = bập bênh: số 0 ngồi im ở giữa, mỗi số 1 lần lượt bật lên rồi bật xuống.',
+          'Manchester = "Một rơi, Không leo": bit 1 rơi từ trên xuống, bit 0 leo từ dưới lên; ô nào cũng có cú nhảy giữa ô.',
+          'HDB3 = High Density Bipolar 3: không cho quá 3 số 0 liền nhau. Gặp 0000 thì thay bằng 000V nếu số xung 1 kể từ lần thay trước là lẻ, B00V nếu chẵn. V = Violation (cố tình cùng dấu), B = Bipolar (đúng luật đảo dấu).'
+        ] },
+        { title: 'Tính chất hay hỏi', items: [
+          'Chỉ dùng space (0V) cho bit 0: Unipolar, Bipolar.',
+          'Không dùng space cho bit 0: Polar, Manchester.',
+          'Dùng cả +V và −V cho bit 1: Bipolar, Manchester, HDB3.',
+          'Dùng cả +V và −V cho CÙNG một bit (ngay trong một ô): Manchester.',
+          'Có xu hướng trở về 0 sau mỗi nửa chu kỳ (theo đáp án đã học): Manchester.',
+          'Unipolar dùng +V để biểu diễn bit 1.'
+        ] }
+      ] },
     { id: 'osi', title: 'Mô hình OSI', match: t => /tang (\d)|mo hinh osi|mo hinh truyen dan/.test(t),
       cue: 'Đề hỏi đơn vị dữ liệu hoặc chức năng của một tầng.',
       formula: 'Tầng 1 Vật lý: bit (Transmission). Tầng 2 Liên kết: Frame. Tầng 3 Mạng: Packet. Tầng 4 Giao vận: Segment. Tầng 7 Ứng dụng: dữ liệu người dùng (Data).' },
@@ -3908,9 +4002,6 @@
     { id: 'delay', title: 'Các loại trễ', match: t => /tre (truyen dan|thu phat|do dong bo)|thoi gian trao doi/.test(t),
       cue: 'Đề hỏi trễ truyền dẫn, trễ thu phát hoặc thời gian trao đổi.',
       formula: 'Trễ truyền dẫn phụ thuộc khoảng cách và vận tốc lan truyền. Trễ thu phát phụ thuộc tốc độ phát, tốc độ thu và dung lượng. Không có trễ thì tổng thời gian trao đổi bằng 0.' },
-    { id: 'exchange-time', title: 'Thời gian A và B trao đổi xong dữ liệu (theo hình)', match: t => /trao doi xong du lieu|thoi gian de a va b trao doi/.test(t),
-      cue: 'Đề cho dung lượng gói, tốc độ phát, thời gian xử lý mỗi gói và hình mô tả số gói, khoảng cách.',
-      formula: 'Mỗi chiều: T = T_đồng bộ + T_truyền dẫn + T_xử lý, với T_đồng bộ = tổng số bit / tốc độ phát, T_truyền dẫn = khoảng cách / vận tốc lan truyền, T_xử lý = số gói × thời gian xử lý một gói. Song công: T = max(T_A→B, T_B→A). Bán song công: cộng hai chiều.' },
     { id: 'poly-degree', title: 'Bậc của đa thức biểu diễn mã', match: t => /bac (lon nhat|be nhat|nho nhat) cua da thuc/.test(t),
       cue: 'Đề cho từ mã dài m và hỏi bậc lớn nhất hoặc bé nhất của đa thức.',
       formula: 'Từ mã dài m ứng với đa thức có các bậc từ 0 đến m − 1: bậc lớn nhất m − 1, bậc bé nhất 0.' },
@@ -3930,9 +4021,9 @@
       } catch (_) { /* dạng khớp nhưng đề lệch mẫu: bỏ qua, thử dạng khác */ }
     }
     const tip = EXPLAIN_TIPS.find(x => x.match(t));
-    return tip ? { id: tip.id, title: tip.title, cue: tip.cue, formula: tip.formula, steps: [], result: '' } : null;
+    return tip ? { id: tip.id, title: tip.title, cue: tip.cue, formula: tip.formula, steps: [], result: '', sections: tip.sections || [], waves: tip.waves || null } : null;
   }
-  const EXPLAIN_HANDBOOK = [...EXPLAIN_FAMILIES, ...EXPLAIN_TIPS].map(({ id, title, cue, formula }) => ({ id, title, cue, formula }));
+  const EXPLAIN_HANDBOOK = [...EXPLAIN_FAMILIES, ...EXPLAIN_TIPS].map(({ id, title, cue, formula, sections, waves }) => ({ id, title, cue, formula, sections: sections || [], waves: waves || null }));
 
   const api = {
     canonicalAnswer,
