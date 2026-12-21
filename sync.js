@@ -683,11 +683,13 @@
       // Lượt cũ chưa có trên Supabase: đẩy thành các khối bất biến tối đa 250 lượt.
       if (typeof store.readArchive === 'function') {
         const pending = (await store.readArchive()).filter(a => a?.id && !a._r).sort(byNewest);
-        for (let i = 0; i < pending.length; i += ARCH_CHUNK) {
+        // Chỉ đẩy khi đủ khối 250 lượt: mỗi lượt nộp đẩy một khối lẻ sẽ sinh hàng nghìn dòng nhỏ trên Supabase (đã gặp 1349 dòng). Phần lẻ ở lại máy, lần sau gộp tiếp.
+        const full = Math.floor(pending.length / ARCH_CHUNK) * ARCH_CHUNK;
+        for (let i = 0; i < full; i += ARCH_CHUNK) {
           const chunk = pending.slice(i, i + ARCH_CHUNK).map(({ _r, ...a }) => a);
           rows.push({ key: ARCH_PREFIX + hash(chunk.map(a => a.id).join('|')), q: { attempts: chunk }, a: null, s: null });
         }
-        if (pending.length) archPushedIds = pending.map(a => a.id);
+        if (full) archPushedIds = pending.slice(0, full).map(a => a.id);
       }
       attemptsHash = hash(JSON.stringify(myAttempts));
       attemptsNeeded = (myAttempts.length > 0 || remoteAttemptsList.length > 0) && state.attemptsHash !== attemptsHash && !same(myAttempts, remoteAttemptsList);
