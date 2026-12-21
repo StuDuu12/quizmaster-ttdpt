@@ -1569,3 +1569,25 @@ test('explainQuestion: line-code questions name the code in the figure and justi
   const prop = QuizVerifier.explainQuestion({ question: 'Loại mã đường nào sau đây chỉ sử dụng space để biểu diễn dữ liệu 0' });
   assert.equal(prop.result, 'Biopolar | Unipolar');
 });
+
+test('reconcile is idempotent across devices: no rewrite when only the proven-wrong reason text differs', () => {
+  const q = { type: 'fill', question: 'Hình ảnh này là một _____ animation.' };
+  const key = 'k1', qs = { [key]: q };
+  const sig = QuizVerifier.canonicalAnswer(q, { blanks: ['3D'] });
+  const flagged = { value: { blanks: ['3D'] }, locked: false, rev: 7, verify: { verdict: 'proven_wrong', reason: 'Loại trừ từ lượt 60%' } };
+  const r1 = QuizVerifier.reconcileDraftsWithDeduction({ [key]: flagged }, { provenTrue: {}, provenFalse: { [key]: [{ sig, reason: 'Loại trừ từ lượt 50%' }] } }, { questionsByKey: qs });
+  assert.equal(r1.changedKeys.length, 0, 'a different reason text alone must not bump rev');
+  assert.equal(r1.answers[key].rev, 7);
+
+});
+
+test('a lock proven by a full-score attempt is not unlocked by indirect inference from a partial attempt set', () => {
+  const q = { type: 'multiplechoice', question: 'Q', options: ['A', 'B'] };
+  const key = 'k2', qs = { [key]: q };
+  const sig = QuizVerifier.canonicalAnswer(q, { choices: ['A'] });
+  const lock = { value: { choices: ['A'] }, locked: true, provenBy: 'math', proofDirect: true, proofReason: 'Chứng minh từ lượt đạt 100% (10/10)', rev: 4 };
+  const partial = { provenTrue: {}, provenFalse: { [key]: [{ sig, reason: 'Loại trừ chính xác từ lượt 50%' }] } };
+  const r = QuizVerifier.reconcileDraftsWithDeduction({ [key]: lock }, partial, { questionsByKey: qs });
+  assert.equal(r.answers[key].locked, true);
+  assert.equal(r.changedKeys.length, 0);
+});

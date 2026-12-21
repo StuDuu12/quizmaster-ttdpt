@@ -6485,6 +6485,9 @@
 
   /* --- In-App What's New Changelog Modal --- */
   const CHANGELOG_ENTRIES = {
+    '3.4.61': [
+      { group: 'Het vong ghi de giua cac may', items: ['Cau da bi danh dau chung minh Sai khong con bi ghi lai moi lan dong bo chi vi dong ly do khac nhau giua cac may (truoc day 111 cau bi sua hon 500 lan, co cau hon 5000 lan)', 'Cau da chot tu luot dung toan bo (10/10) khong con bi may chi co mot phan luot nop go chot bang suy luan gian tiep roi may kia chot lai', 'Sua dap an tren mot may se khong con bi may khac dao lai'] }
+    ],
     '3.4.60': [
       { group: 'Sua loi giai so goi tin song cong', items: ['So goi tin truyen o che do song cong = A + B (khong can goi tra loi); dap an cu 2 x max da bi diem % chung minh sai'] }
     ],
@@ -6724,10 +6727,10 @@
 
   let activeChangelog = null;
 
-  function openChangelogModal(version = '3.4.60', opts = {}) {
+  function openChangelogModal(version = '3.4.61', opts = {}) {
     if (!hasDom()) return null;
     if (activeChangelog) activeChangelog.close();
-    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.60'];
+    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.61'];
 
     const backdrop = document.createElement('div');
     backdrop.className = 'qm-modal-backdrop';

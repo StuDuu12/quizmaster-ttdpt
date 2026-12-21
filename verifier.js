@@ -1096,17 +1096,20 @@
         !hasConflictHit(key, altProofSig)
       );
       if (hasCleanDifferentProof) continue;
+      // Chốt từ lượt đúng toàn bộ (bằng chứng trực tiếp) không bị gỡ bởi suy luận gián tiếp: máy chỉ có một phần lượt nộp
+      // có thể suy ra "sai" trong khi máy có lượt 10/10 chốt lại, hai máy đảo nhau mãi. Muốn gỡ phải có bằng chứng trực tiếp khác.
+      if (cur.locked && cur.proofDirect && cur.provenBy === 'math' && !isMatch(key) && !staleLockedWrong) continue;
 
       if (falseHit || conflictHit || staleLockedWrong) {
         const reason = falseHit?.reason || conflictHit?.reason || cur.verify?.reason || 'Đáp án đã bị chứng minh Sai từ điểm %';
         const citation = falseHit ? 'Suy luận điểm %' : conflictHit ? 'Mâu thuẫn điểm %' : (cur.verify?.citation || 'Suy luận điểm %');
+        // Đã đánh dấu Sai rồi thì KHÔNG ghi lại chỉ vì dòng lý do khác: mỗi máy có tập lượt khác nhau nên lý do khác nhau,
+        // ghi lại mỗi lần đồng bộ làm các máy đè nhau không dứt (đã gặp câu bị sửa hơn 5000 lần).
         const needsUpdate = !!(
           cur.locked ||
           cur.provenBy === 'math' ||
           cur.proofReason ||
-          cur.verify?.verdict !== 'proven_wrong' ||
-          (falseHit && cur.verify?.reason !== reason) ||
-          (conflictHit && cur.verify?.reason !== reason)
+          cur.verify?.verdict !== 'proven_wrong'
         );
         if (!needsUpdate) continue;
 
@@ -1176,8 +1179,11 @@
       if (!cur || cur.deleted || !cur.locked || cur.provenBy !== 'math' || cur.userVerified || flaggedThisPass.has(key)) continue;
       const p = provenTrue[key], curSig = sigOf(key, cur.value);
       const strongNow = isStrongProof(p, key) && (p.sig || sigOf(key, p.value)) === curSig;
+      // Đã chốt từ bằng chứng mạnh (lượt đúng toàn bộ hoặc đáp án máy chủ), có thể từ máy khác hay lượt đã trôi khỏi danh sách:
+      // KHÔNG thấy bằng chứng không có nghĩa là có bằng chứng ngược. Chỉ gỡ khi có bằng chứng mạnh cho đáp án khác.
+      // Câu nối cột: dữ liệu lượt nộp không đáng tin (chữ và số cột B ghi lại không khớp cách chấm) nên vẫn gỡ chốt dựa trên điểm %.
       if (cur.proofDirect && !isMatch(key) && !(p && (p.sig || sigOf(key, p.value)) !== curSig && isStrongProof(p, key))) {
-        continue;   // đã chốt từ lượt đúng toàn bộ trước đây (lượt cũ có thể đã trôi khỏi 500 lượt): giữ
+        continue;
       }
       if (strongNow) {
         if (!cur.proofDirect) { nextAnswers[key] = { ...cur, proofDirect: true }; }
