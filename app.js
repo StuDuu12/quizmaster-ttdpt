@@ -189,7 +189,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     let swReloaded = false;
     const reloadOnSwUpdate = ver => {
       if (swReloaded) return;
-      const tag = String(ver || 'v3.4.58');
+      const tag = String(ver || 'v3.4.59');
       try {
         if (sessionStorage.getItem('qm_sw_reloaded') === tag) return;
         sessionStorage.setItem('qm_sw_reloaded', tag);
@@ -198,7 +198,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       location.reload();
     };
     navigator.serviceWorker.addEventListener?.('controllerchange', () => {
-      if (hadController) reloadOnSwUpdate('v3.4.58');
+      if (hadController) reloadOnSwUpdate('v3.4.59');
     });
     navigator.serviceWorker.addEventListener?.('message', ev => {
       if (ev.data?.type === 'QUIZMASTER_SW_UPDATED') reloadOnSwUpdate(ev.data.version);
@@ -2144,8 +2144,9 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (!box || !body || !extStore) return;
       let log = [];
       try { log = (await chrome.storage.local.get('quizmaster_record_log')).quizmaster_record_log || []; } catch {}
-      box.hidden = !log.length;
-      body.innerHTML = log.map(e => `<p class="qm-hist-diag-row"><b>${escapeHtml(new Date(e.at).toLocaleTimeString('vi-VN'))}</b> ${escapeHtml(stageName[e.stage] || e.stage)}${e.score != null ? ` ${e.score}%` : ''} · <span>${escapeHtml(e.page || '')}${e.fresh != null ? ` · bài làm: ${e.hasPending ? (e.pendingRecorded ? 'đã ghi trước đó' : `có (${e.items} câu, cách ${e.pendingAgeSec}s)`) : 'KHÔNG tìm thấy'}` : ''}${e.error ? ` · ${escapeHtml(e.error)}` : ''}${e.attemptId ? ` · mã ${escapeHtml(String(e.attemptId).slice(0, 12))}` : ''}</span></p>`).join('');
+      box.hidden = false;
+      const ver = chrome.runtime?.getManifest?.()?.version || '';
+      body.innerHTML = (log.length ? '' : `<p class="qm-hist-diag-row">Chưa có dòng nào. Nhật ký chỉ ghi khi một trang điểm được mở sau khi Extension ${ver ? 'v' + escapeHtml(ver) : 'mới'} đã chạy: hãy nộp một bài rồi bấm Tải lại.</p>`) + log.map(e => `<p class="qm-hist-diag-row"><b>${escapeHtml(new Date(e.at).toLocaleTimeString('vi-VN'))}</b> ${escapeHtml(stageName[e.stage] || e.stage)}${e.score != null ? ` ${e.score}%` : ''} · <span>${escapeHtml(e.page || '')}${e.fresh != null ? ` · bài làm: ${e.hasPending ? (e.pendingRecorded ? 'đã ghi trước đó' : `có (${e.items} câu, cách ${e.pendingAgeSec}s)`) : 'KHÔNG tìm thấy'}` : ''}${e.error ? ` · ${escapeHtml(e.error)}` : ''}${e.attemptId ? ` · mã ${escapeHtml(String(e.attemptId).slice(0, 12))}` : ''}</span></p>`).join('');
     }
     renderRecordDiag();
     if (extStore) chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.quizmaster_record_log) renderRecordDiag(); });
@@ -7303,7 +7304,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       { category: 'Công cụ', title: 'Xem Thống kê độ phủ, 417-Tile & Kế hoạch thi', subtitle: 'Độ phủ chủ đề, đồng thuận AI, bản đồ 417 câu', run: () => openAnalyticsDashboard() },
       { category: 'Công cụ', title: 'Kiểm tra sức khỏe & Sao lưu 5 mốc (SHA-256)', subtitle: 'Supabase, Telemetry, bộ nhớ ảnh, khôi phục nhanh', run: () => openHealthBackupModal() },
       { category: 'Công cụ', title: 'Mở Hướng dẫn nhanh 4 bước (Onboarding)', run: () => UI?.openOnboardingModal?.() },
-      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.58', run: () => UI?.openChangelogModal?.('3.4.58') },
+      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.59', run: () => UI?.openChangelogModal?.('3.4.59') },
       { category: 'Công cụ', title: 'Thu gọn / mở rộng thanh bộ lọc bên trái', shortcut: '[', run: () => UI?.display?.toggleSidebar?.() },
       { category: 'Công cụ', title: 'Đổi giao diện Sáng / Tối / Giấy ấm', subtitle: `Hiện tại: ${UI?.theme?.label?.() || 'Sáng'}`, run: () => UI?.theme?.cycle?.() },
       { category: 'Công cụ', title: 'Đổi mật độ thẻ: Thoáng / Gọn', subtitle: `Hiện tại: ${UI?.display?.get?.().density === 'compact' ? 'Gọn' : 'Thoáng'}`, run: () => UI?.display?.setDensity?.(UI.display.get().density === 'compact' ? 'comfortable' : 'compact') },
@@ -7562,15 +7563,15 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById('btn-header-projector')?.addEventListener('click', () => { closeTools(); openProjectorForKho(); });
     document.getElementById('btn-header-shortcuts')?.addEventListener('click', () => { closeTools(); UI.openShortcutsModal(); });
     document.getElementById('btn-header-onboarding')?.addEventListener('click', () => { closeTools(); UI.openOnboardingModal?.(); });
-    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.58'); });
+    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.59'); });
     // Huy hiệu phiên bản: extension đọc từ manifest (bản đang thật sự chạy), web dùng bản dựng.
     const verBtn = document.getElementById('app-version');
     if (verBtn) {
-      let ver = '3.4.58';
+      let ver = '3.4.59';
       try { if (extStore) ver = chrome.runtime.getManifest().version || ver; } catch {}
       verBtn.textContent = `v${ver}`;
       verBtn.title = `QuizMaster ${ver} (${extStore ? 'Extension' : 'Web'}). Bấm để xem Có gì mới.`;
-      verBtn.addEventListener('click', () => UI.openChangelogModal?.('3.4.58'));
+      verBtn.addEventListener('click', () => UI.openChangelogModal?.('3.4.59'));
     }
     document.getElementById('kho-focus-triage')?.addEventListener('click', () => openFocusTriage(0));
     document.getElementById('kho-add-question')?.addEventListener('click', () => openManualQuestionModal(null));
@@ -8031,14 +8032,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     window.addEventListener('hashchange', () => { handleHashDeepLink().catch(() => {}); });
     handleHashDeepLink().catch(() => {});
 
-    // 5. One-time What's New (v3.4.58) check
+    // 5. One-time What's New (v3.4.59) check
     try {
       const seen = localStorage.getItem('qm_changelog_seen');
-      if (seen && seen !== '3.4.58' && UI?.openChangelogModal) {
+      if (seen && seen !== '3.4.59' && UI?.openChangelogModal) {
         // Show only for upgrading users who already used an earlier version
-        UI.openChangelogModal('3.4.58');
+        UI.openChangelogModal('3.4.59');
       } else if (!seen) {
-        localStorage.setItem('qm_changelog_seen', '3.4.58');
+        localStorage.setItem('qm_changelog_seen', '3.4.59');
       }
     } catch {}
     initMotionLayer();
@@ -8103,7 +8104,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             ok: false,
             staleSw: isStale,
             error: isStale
-              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.58). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
+              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.59). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
               : msg
           };
         });
@@ -8420,7 +8421,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       } else if (connected) {
         connPill.className = 'qm-runner-conn-pill is-connected';
         connPill.textContent = extStore
-          ? (runnerSwVerified ? 'Extension v3.4.58 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
+          ? (runnerSwVerified ? 'Extension v3.4.59 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
           : `Vercel ↔ Extension${runnerBridgeVersion ? ' v' + runnerBridgeVersion : ''} · Tự động đầy đủ`;
       } else {
         connPill.className = 'qm-runner-conn-pill is-connected';
