@@ -721,13 +721,13 @@ test('attempts beyond the newest 500 move to the archive, are pushed as immutabl
     c.markArchivePushed = async ids => { const set = new Set(ids); c.db.archive = c.db.archive.map(a => (set.has(a.id) ? { ...a, _r: 1 } : a)); };
     return c;
   };
-  const A = archClient(Array.from({ length: 620 }, (_, i) => att(i)));
+  const A = archClient(Array.from({ length: 800 }, (_, i) => att(i)));
   await S.run(cfg(), A, srv);
-  assert.equal(A.db.archive.length, 120, 'the 120 oldest attempts are archived, not dropped');
-  assert.ok(A.db.archive.every(a => a._r), 'archived attempts are marked as uploaded');
+  assert.equal(A.db.archive.length, 300, 'the 300 oldest attempts are archived, not dropped');
+  assert.equal(A.db.archive.filter(a => a._r).length, 250, 'only a full 250-attempt chunk is uploaded; the remaining 50 stay local');
   const archRows = [...srv.rows.values()].filter(r => r.key.startsWith(S.ARCH_PREFIX));
   assert.equal(archRows.length, 1);
-  assert.equal(archRows[0].q.attempts.length, 120);
+  assert.equal(archRows[0].q.attempts.length, 250);
   assert.equal([...srv.rows.values()].find(r => r.key === '__attempts__').q.attempts.length, 500);
 
   const before = srv.rows.size;
@@ -737,7 +737,13 @@ test('attempts beyond the newest 500 move to the archive, are pushed as immutabl
   const B = archClient([]);
   await S.run(cfg(), B, srv);
   assert.equal(B.db.attempts.length, 500);
-  assert.equal(B.db.archive.length, 120, 'another client receives the archived attempts');
+  assert.equal(B.db.archive.length, 250, 'another client receives the uploaded chunk');
   assert.ok(B.db.archive.every(a => a._r));
+  // Dưới 250 lượt cũ thì không đẩy khối lẻ.
+  const srv2 = fakeServer(), C = archClient(Array.from({ length: 620 }, (_, i) => att(i)));
+  await S.run(cfg(), C, srv2);
+  assert.equal(C.db.archive.length, 120);
+  assert.equal([...srv2.rows.values()].filter(r => r.key.startsWith(S.ARCH_PREFIX)).length, 0, 'no tiny archive chunk is pushed');
   assert.equal(S.mergeArchive([], Array.from({ length: 12000 }, (_, i) => att(i))).length, S.ATTEMPT_TOTAL_CAP - S.ATTEMPT_ACTIVE_CAP);
 });
+

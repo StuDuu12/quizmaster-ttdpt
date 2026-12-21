@@ -1108,8 +1108,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.56';
-      return { ok: true, runnerApiVersion: '3.4.56', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.57';
+      return { ok: true, runnerApiVersion: '3.4.57', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 
@@ -1155,8 +1155,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.56';
-      return { ok: true, runnerApiVersion: '3.4.56', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.57';
+      return { ok: true, runnerApiVersion: '3.4.57', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 
@@ -1793,8 +1793,13 @@ async function recomputeDeduction(extraAttempt = null) {
   if (extraAttempt?.id && !QuizVerifier.isLegacyPoisonedBanner80Attempt?.(extraAttempt) && !attempts.some(a => a.id === extraAttempt.id)) {
     attempts.unshift(extraAttempt);
   }
-  const { active: trimmed, overflow: attemptOverflow } = QuizSync.splitAttempts(attempts);
-  await archiveAttempts(attemptOverflow);
+  let { active: trimmed, overflow: attemptOverflow } = QuizSync.splitAttempts(attempts);
+  try { await archiveAttempts(attemptOverflow); }
+  catch (e) {
+    // Kho lượt cũ lỗi (vd hết dung lượng): giữ nguyên các lượt thay vì cắt, để lượt vừa nộp không bao giờ bị mất.
+    console.warn('archiveAttempts failed, keeping overflow in the active list', e);
+    trimmed = [...trimmed, ...attemptOverflow];
+  }
   const split = QuizCore.splitBanks(d.quizmaster_bank || {}, d.quizmaster_raw_bank || {});
   const questionsByKey = {};
   const serverProven = {};
@@ -1869,8 +1874,9 @@ const syncStore = {
     for (const doc of newDocs) if (doc?.id) docMap.set(doc.id, doc);
     const attMap = new Map(filterCleanAttempts(d.quizmaster_attempts).map(x => [x.id, x]));
     for (const att of filterCleanAttempts(newAttempts)) if (att?.id) attMap.set(att.id, att);
-    const { active: mergedAttempts, overflow: attemptOverflow } = QuizSync.splitAttempts([...attMap.values()]);
-    await archiveAttempts(attemptOverflow);
+    let { active: mergedAttempts, overflow: attemptOverflow } = QuizSync.splitAttempts([...attMap.values()]);
+    try { await archiveAttempts(attemptOverflow); }
+    catch (e) { console.warn('archiveAttempts failed, keeping overflow in the active list', e); mergedAttempts = [...mergedAttempts, ...attemptOverflow]; }
     await chrome.storage.local.set({
       quizmaster_raw_bank: QuizCore.rawBankFrom(d.quizmaster_raw_bank, newRaw.map(QuizCore.toRaw)),
       [QuizAI.ANSWERS_KEY]: { ...(d[QuizAI.ANSWERS_KEY] || {}), ...newAnswers },
