@@ -10736,3 +10736,10 @@ body { background-image: radial-gradient(1100px 380px at 50% -140px, color-mix(i
 .bank-filter-note-btn { padding: 2px 10px; font: inherit; font-size: 12px; font-weight: 600; color: var(--primary); background: var(--primary-soft); border: 1px solid var(--primary-border); border-radius: 999px; cursor: pointer; }
 .bank-filter-note-btn:hover { filter: brightness(0.97); }
 .bank-filter-note[hidden] { display: none; }
+
+/* Nhật ký ghi lượt */
+.qm-hist-diag { margin: 0 0 10px; padding: 8px 12px; font-size: 12.5px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); }
+.qm-hist-diag > summary { cursor: pointer; font-weight: 600; color: var(--text-muted); }
+.qm-hist-diag-row { margin: 4px 0 0; color: var(--text-muted); overflow-wrap: anywhere; }
+.qm-hist-diag-row b { color: var(--text-main); font-variant-numeric: tabular-nums; }
+.qm-hist-diag[hidden] { display: none; }

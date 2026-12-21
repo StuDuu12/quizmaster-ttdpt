@@ -679,6 +679,16 @@
     setTimeout(() => savePendingAttemptSnapshot(true), 800);
   }
 
+  // Nhật ký ghi lượt (30 mục gần nhất) để xem được vì sao một lượt không vào Lịch sử: hiện ở tab Lịch sử lượt.
+  async function logRecord(stage, extra = {}) {
+    try {
+      if (typeof chrome === 'undefined' || !chrome.storage?.local) return;
+      const cur = (await chrome.storage.local.get('quizmaster_record_log')).quizmaster_record_log || [];
+      cur.unshift({ at: new Date().toISOString(), page: location.pathname.split('/').pop(), stage, ...extra });
+      await chrome.storage.local.set({ quizmaster_record_log: cur.slice(0, 30) });
+    } catch {}
+  }
+
   async function captureSubmittedScoreIfAny() {
     if (!globalThis.QuizVerifier) return;
     if (/luyentap\.php/i.test(location.pathname)) return;
@@ -721,6 +731,7 @@
     const isFreshPending = !!(pending?.items?.length && !pending.recorded && (Date.now() - Date.parse(pending.at || 0) <= 30 * 60 * 1000));
     const isScorePage = /score_luyen_tap|show_score/i.test(location.pathname);
     if (!isFreshPending && !isScorePage) return;
+    logRecord('score_page', { fresh: isFreshPending, hasPending: !!pending, pendingRecorded: !!pending?.recorded, pendingAgeSec: pending?.at ? Math.round((Date.now() - Date.parse(pending.at)) / 1000) : null, items: pending?.items?.length || 0, attemptId: attemptInputEarly || '', topic: hintTopicKey });
 
     const tryExtract = async () => {
       const expectedTotal = isFreshPending ? pending.total : 10;
@@ -771,6 +782,7 @@
             res = await chrome.runtime.sendMessage({ type: 'quizmaster_record_attempt', attempt }).catch(() => null);
             if (!res?.ok) await new Promise(r => setTimeout(r, 700 * (i + 1)));
           }
+          logRecord(res?.ok ? 'recorded' : 'record_failed', { score: score.scorePct, error: res?.error || '' });
           if (res?.ok) {
             await chrome.runtime.sendMessage({ type: 'quizmaster_pending_mark_recorded', snap: pending }).catch(() => {});
             newlyLocked = Number(res.newlyLocked) || 0;
@@ -794,7 +806,7 @@
         try { seenNo = sessionStorage.getItem(noPendKey) === '1'; sessionStorage.setItem(noPendKey, '1'); } catch {}
         const noPendMsg = `Điểm ${score.scorePct}% chưa vào Lịch sử: không tìm thấy bài làm vừa nộp (cần làm bài khi QuizMaster đang bật và nộp trong 30 phút).`;
         if (lockoutNote) showToast(lockoutNote, 6500);
-        if (!seenNo) showToast(noPendMsg, 8000);
+        if (!seenNo) { showToast(noPendMsg, 8000); logRecord('no_pending', { score: score.scorePct, attemptId: attemptInputEarly || '', topic: hintTopicKey }); }
       }
       if (isScorePage || isFreshPending) {
         reportRunnerEvent('score_recorded', {
@@ -818,7 +830,7 @@
       if (await tryExtract()) { done = true; obs.disconnect(); }
     });
     obs.observe(document.body, { childList: true, subtree: true, characterData: true });
-    setTimeout(() => obs.disconnect(), 5000);
+    setTimeout(() => { obs.disconnect(); if (!done) logRecord('score_not_parsed', { fresh: isFreshPending }); }, 5000);
   }
 
   function clampHudPosition(rootEl) {
