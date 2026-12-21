@@ -446,23 +446,7 @@
     const all = absorbLegacy([...records.values()]);
     return { all, answered: all.filter(q => answerState(q) !== 'missing'), unanswered: all.filter(q => answerState(q) === 'missing').map(toRaw) };
   }
-  // Đáp án nối cột có thể mang số thứ tự cột B của một lần chụp khác (trang LMS xáo thứ tự cột B mỗi lượt).
-  // Luôn đổi về khóa của câu q theo NỘI DUNG chữ; ref là bản câu mà khóa trong value tham chiếu (khi value không có chữ).
-  function rekeyMatchPairs(q, value, ref = null) {
-    const A = q?.matchData?.colA || [], B = q?.matchData?.colB || [];
-    const RA = ref?.matchData?.colA || A, RB = ref?.matchData?.colB || B;
-    const byKey = (list, k) => list.find(x => String(x.key).toLowerCase() === String(k ?? '').toLowerCase());
-    const byText = (list, t) => (t ? list.find(x => normalize(x.text) === normalize(t)) : null);
-    return (value?.pairs || []).map(p => {
-      const aText = p.colA || byKey(RA, p.a)?.text || '';
-      const bText = p.colB || byKey(RB, p.b)?.text || '';
-      const a = byText(A, aText) || byKey(A, p.a);
-      const b = byText(B, bText) || byKey(B, p.b);
-      return { a: a ? a.key : p.a, b: b ? b.key : p.b, colA: a?.text || aText, colB: b?.text || bText };
-    });
-  }
-
-  const api = { clean, normalize, rekeyMatchPairs, fold, typeOf, sourceHost, keyOf, topicKeyOf, cleanTopic, answerValueOf, status, hasStructure, searchable, matches, coverage, mergeInto, bankFrom, expected, grade, extractQuiz, extractResults, toRaw, rawBankFrom, siteOf, answerState, splitBanks };
+  const api = { clean, normalize, fold, typeOf, sourceHost, keyOf, topicKeyOf, cleanTopic, answerValueOf, status, hasStructure, searchable, matches, coverage, mergeInto, bankFrom, expected, grade, extractQuiz, extractResults, toRaw, rawBankFrom, siteOf, answerState, splitBanks };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.QuizCore = api;
 })(typeof globalThis !== 'undefined' ? globalThis : window);

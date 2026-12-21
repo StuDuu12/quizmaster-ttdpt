@@ -73,12 +73,14 @@ test('single-choice N-1 elimination proves the final remaining option true', () 
   assert.deepEqual(res.provenTrue[key]?.value, { choices: ['Gamma'] });
 });
 
-test('canonicalAnswer for match questions stays invariant when column B numbers shuffle', () => {
+test('canonicalAnswer for match questions compares by column-B number, since the LMS grades by number and reshuffles the text', () => {
   const q1 = { type: 'match', matchData: { colA: [{ key: 'a', text: 'Audio' }, { key: 'b', text: 'Text' }], colB: [{ key: '1', text: '.mp3' }, { key: '2', text: '.txt' }] } };
   const q2 = { type: 'match', matchData: { colA: [{ key: 'a', text: 'Audio' }, { key: 'b', text: 'Text' }], colB: [{ key: '1', text: '.txt' }, { key: '2', text: '.mp3' }] } };
-  const sig1 = QuizVerifier.canonicalAnswer(q1, { pairs: [{ a: 'a', b: '1' }, { a: 'b', b: '2' }] });
-  const sig2 = QuizVerifier.canonicalAnswer(q2, { pairs: [{ a: 'a', b: '2' }, { a: 'b', b: '1' }] });
-  assert.equal(sig1, sig2);
+  // Cùng một bộ số nộp ở hai lượt (chữ cạnh số khác nhau) là cùng một đáp án.
+  assert.equal(QuizVerifier.canonicalAnswer(q1, { pairs: [{ a: 'a', b: '1', colB: '.mp3' }, { a: 'b', b: '2', colB: '.txt' }] }),
+    QuizVerifier.canonicalAnswer(q2, { pairs: [{ a: 'a', b: '1', colB: '.txt' }, { a: 'b', b: '2', colB: '.mp3' }] }));
+  assert.notEqual(QuizVerifier.canonicalAnswer(q1, { pairs: [{ a: 'a', b: '1' }, { a: 'b', b: '2' }] }),
+    QuizVerifier.canonicalAnswer(q2, { pairs: [{ a: 'a', b: '2' }, { a: 'b', b: '1' }] }));
 });
 
 test('extractScoreFromDocument ignores pass threshold 80% and reads actual percentage or fraction', () => {
@@ -1450,12 +1452,12 @@ test('reconcile never unlocks or overwrites an answer the user locked by hand; m
   assert.deepEqual(r2.answers[key].value, { choices: ['b'] });   // câu do suy luận chốt thì vẫn được sửa theo suy luận
 });
 
-test('match answers saved with column text keep the same signature after the LMS reshuffles the columns', () => {
+test('match answers keep their column-B number as identity, with or without saved text', () => {
   const before = { type: 'match', question: 'M', matchData: { colA: [{ key: 'a', text: 'Action' }], colB: [{ key: '1', text: 'Click' }, { key: '2', text: 'Server' }] } };
   const after = { type: 'match', question: 'M', matchData: { colA: [{ key: 'a', text: 'Action' }], colB: [{ key: '1', text: 'Server' }, { key: '2', text: 'Click' }] } };
   const saved = { pairs: [{ a: 'a', b: '1', colA: 'Action', colB: 'Click' }] };
   assert.equal(QuizVerifier.canonicalAnswer(after, saved), QuizVerifier.canonicalAnswer(before, { pairs: [{ a: 'a', b: '1' }] }));
-  assert.notEqual(QuizVerifier.canonicalAnswer(after, { pairs: [{ a: 'a', b: '1' }] }), QuizVerifier.canonicalAnswer(before, { pairs: [{ a: 'a', b: '1' }] })); // chỉ lưu số thì bị hiểu sai
+  assert.equal(QuizVerifier.canonicalAnswer(after, { pairs: [{ a: 'a', colB: 'Server' }] }), 'match:a=>1'); // thiếu số thì suy số từ chữ
 });
 
 test('a changed answer that scores 10/10 (or k of k filled) is proven, locked and beats an older hand-locked value', () => {

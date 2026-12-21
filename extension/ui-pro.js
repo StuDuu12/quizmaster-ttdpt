@@ -6485,6 +6485,9 @@
 
   /* --- In-App What's New Changelog Modal --- */
   const CHANGELOG_ENTRIES = {
+    '3.4.55': [
+      { group: 'Cau noi cot: so theo SO o cot B', items: ['Doi chieu 500 luot: trang LMS cham cau noi cot theo so o cot B, chu canh moi so bi xao lai moi luot (41/47 cau nop cung mot bo so, luot 100% co cap chu vo nghia)', 'Bo suy luan nay so dap an noi cot theo cap chu cai cot A => so cot B, het cac ket luan mau thuan va het viec de len dap an da chot bang mot bo so khac', 'Dien dap an tro lai theo so (bo thay doi dien theo chu cua 3.4.53)', 'The cau noi cot trong Kho co ghi chu: nho va chot dap an theo so'] }
+    ],
     '3.4.54': [
       { group: 'Loi giai de hieu cho moi dang tinh toan', items: ['Viet lai cac buoc cua 18 dang tinh: noi ro vi sao lam vay (vd k bit tao 2^k ma, so diem nhieu hon so khoang 1, don cong / ban song cong / song cong vi nhu dai phat thanh / bo dam / dien thoai)', 'Dap so khong doi o ca 164 cau'] },
       { group: 'Ma duong: nhan dien va vi sao ra dap an tung cau', items: ['10 hinh dang song trong Kho da duoc doc: moi cau ghi ro hinh la ma gi (Unipolar, Polar, Bipolar, Manchester, HDB3), doc tung o va ra day bit', 'Cau hoi tinh chat (+V, -V, space) giai thich vi sao chon tung ma; khop du cac cau da chot', 'Cau #2177, #2178 ve chua dung luat HDB3: hien ca hai cach doc va nhac kiem tra lai'] }
@@ -6706,10 +6709,10 @@
 
   let activeChangelog = null;
 
-  function openChangelogModal(version = '3.4.54', opts = {}) {
+  function openChangelogModal(version = '3.4.55', opts = {}) {
     if (!hasDom()) return null;
     if (activeChangelog) activeChangelog.close();
-    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.54'];
+    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.55'];
 
     const backdrop = document.createElement('div');
     backdrop.className = 'qm-modal-backdrop';

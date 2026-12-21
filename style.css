@@ -10726,3 +10726,6 @@ body { background-image: radial-gradient(1100px 380px at 50% -140px, color-mix(i
 .qm-explain-wave { margin: 0; padding: 6px 8px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); overflow-x: auto; }
 .qm-explain-wave figcaption { font-size: 12px; font-weight: 700; color: var(--text-main); margin-bottom: 2px; }
 .qm-explain-wave svg { max-width: 100%; height: auto; }
+
+/* Ghi chú câu nối cột: LMS chấm theo số cột B */
+.qm-match-note { margin: 8px 0 0; padding: 8px 10px; font-size: 12.5px; line-height: 1.5; color: var(--warning); background: var(--warning-soft); border: 1px solid var(--warning-border); border-radius: var(--radius-sm); }

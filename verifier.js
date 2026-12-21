@@ -21,13 +21,15 @@
     const Q = core();
     const type = q ? (Q ? Q.typeOf(q) : q.type) : (value.pairs ? 'match' : value.order ? 'sequences' : value.blanks ? 'fill' : 'multiplechoice');
     if (type === 'match') {
+      // Trang LMS chấm câu nối cột theo SỐ ở cột B; chữ cạnh mỗi số bị xáo lại mỗi lượt (đã đối chiếu: 41/47 câu nộp cùng
+      // một bộ số qua nhiều lượt và lượt 100% có cặp chữ vô nghĩa). Vì vậy so đáp án theo cặp "chữ cái cột A => số cột B".
       const colA = q?.matchData?.colA || [];
       const colB = q?.matchData?.colB || [];
       const pairs = (value.pairs || []).map(p => {
-        const aText = p.colA || colA.find(x => String(x.key).toLowerCase() === String(p.a).toLowerCase())?.text || String(p.a || '');
-        const bText = p.colB || colB.find(x => String(x.key).toLowerCase() === String(p.b).toLowerCase())?.text || String(p.b || '');
-        return `${norm(aText)}=>${norm(bText)}`;
-      }).filter(s => s !== '=>').sort();
+        const a = String(p.a ?? '').trim() || colA.find(x => norm(x.text) === norm(p.colA))?.key || '';
+        const b = String(p.b ?? '').trim() || colB.find(x => norm(x.text) === norm(p.colB))?.key || '';
+        return a && b ? `${String(a).toLowerCase()}=>${String(b).toLowerCase()}` : '';
+      }).filter(Boolean).sort();
       return pairs.length ? `match:${pairs.join('|')}` : null;
     }
     if (type === 'sequences') {
@@ -493,7 +495,8 @@
       let emptyCount = 0;
       for (const item of att.items) {
         if (!item?.key) continue;
-        const sig = item.sig || canonicalAnswer(questionsByKey[item.key], item.value);
+        // Tính lại chữ ký theo quy tắc hiện hành (lượt cũ lưu chữ ký nối cột theo chữ, nay so theo số).
+        const sig = (item.value && canonicalAnswer(questionsByKey[item.key], item.value)) || item.sig;
         if (!sig) { emptyCount++; continue; } // Câu bỏ trống chắc chắn = 0
         const id = registerVar(item.key, sig, item.value, att.id);
         if (!seenInEq.has(id)) { seenInEq.add(id); vars.push(id); }
