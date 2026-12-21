@@ -4063,7 +4063,7 @@
     {
       id: 'duplex-exchange', title: 'Số lần phát tin khi hai trạm trao đổi',
       cue: 'Đề cho số gói của A và B và chế độ đơn công, bán song công hoặc song công (và bên khởi phát).',
-      formula: 'Đơn công: số gói của bên được phép phát. Song công: lần phát = max(A, B), số gói truyền = 2·max(A, B). Bán song công: hai bên phát luân phiên, bên hết dữ liệu vẫn gửi gói trả lời: 2·max(A, B), trừ 1 nếu bên khởi phát là bên nhiều gói hơn.',
+      formula: 'Đơn công: số gói của bên được phép phát. Song công: lần phát = max(A, B), số gói truyền = A + B (không cần gói trả lời). Bán song công: hai bên phát luân phiên, bên hết dữ liệu vẫn gửi gói trả lời: 2·max(A, B), trừ 1 nếu bên khởi phát là bên nhiều gói hơn.',
       match: t => /(don cong|ban song cong|song cong)/.test(t) && /(\d+) goi[^?]*?(\d+) goi/.test(t) && /(lan (phat|truyen)|goi tin duoc truyen)/.test(t),
       solve: t => {
         let A = null, B = null;
@@ -4095,9 +4095,9 @@
         }
         if (/goi tin duoc truyen/.test(t)) return { steps: [
           `A có ${A} gói, B có ${B} gói.`,
-          'Song công = hai chiều CÙNG lúc (như gọi điện thoại): mỗi lượt cả hai bên cùng phát một gói (gói dữ liệu, hoặc gói trả lời nếu đã hết dữ liệu).',
-          `Cần ${mx} lượt cho bên nhiều gói hơn phát hết; mỗi lượt có 2 gói trên đường truyền: 2 × ${mx} = ${2 * mx} gói.`
-        ], result: String(2 * mx) };
+          'Song công = hai chiều CÙNG lúc (như gọi điện thoại): kênh luôn mở cả hai chiều nên không cần gói trả lời để "nhường lượt" như bán song công.',
+          `Mỗi gói dữ liệu chỉ đi qua đường truyền một lần: ${A} + ${B} = ${A + B} gói. (Đáp án 2 × max = ${2 * mx} đã bị điểm % chứng minh sai.)`
+        ], result: String(A + B) };
         return { steps: [
           `A có ${A} gói, B có ${B} gói.`,
           'Song công = hai chiều CÙNG lúc (như gọi điện thoại): hai bên phát song song, không phải chờ nhau.',
