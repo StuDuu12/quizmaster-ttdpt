@@ -5639,6 +5639,31 @@ input:checked + .kho-opt-check::after {
   color: var(--success);
 }
 
+/* Trích dẫn lượt dưới dòng Chứng minh: bấm để mở đúng lượt trong Lịch sử lượt */
+.kho-cite {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 0 2px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.kho-cite-head { margin-right: 2px; }
+.kho-cite-btn {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--success-border);
+  background: var(--bg-card);
+  color: var(--success);
+  font: inherit;
+  cursor: pointer;
+}
+.kho-cite-btn:hover { background: var(--success-soft); }
+.kho-cite-btn:focus-visible { outline: 2px solid var(--success); outline-offset: 2px; }
+.qm-hist-item.is-cited { outline: 2px solid var(--success); outline-offset: 2px; transition: outline-color 300ms ease; }
+
 .kho-evidence-strip.is-warn {
   background: var(--warning-soft);
   border-color: var(--warning-border);
