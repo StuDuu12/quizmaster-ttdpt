@@ -10733,7 +10733,7 @@ body { background-image: radial-gradient(1100px 380px at 50% -140px, color-mix(i
 .kho-side-handle span { transition: transform 0.18s var(--qm-out); }
 [data-sidebar="collapsed"] .kho-side-handle { left: 6px; }
 [data-sidebar="collapsed"] .kho-side-handle span { transform: rotate(180deg); }
-@media (max-width: 900px) { .kho-side-handle { display: none; } }
+@media (max-width: 960px) { .kho-side-handle { display: none; } }
 
 /* Lịch sử lượt: nút Tải lại */
 .kho-head:has(.qm-hist-reload-wrap) { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
