@@ -14,8 +14,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   let labPillHandle = null;
   let segPillHandles = [];
   let scrollRingHandle = null;
-  let matchConnectorHandles = [];
-  const matchConnectorByEl = new WeakMap();
   const pendingLocalDraftKeys = new Map();
   let huffmanHighlightHandle = null;
   let masteryTooltipHandle = null;
@@ -38,29 +36,6 @@ document.addEventListener("DOMContentLoaded", async () => {
       ver: d.verify ? { vd: d.verify.verdict || '', cf: d.verify.confidence ?? null, sg: d.verify.suggested ?? null } : null,
       pr: d.provenBy || ''
     });
-  }
-  function destroyMatchConnectorFor(el) {
-    const h = el ? matchConnectorByEl.get(el) : null;
-    if (!h) return;
-    try { h.destroy?.(); } catch {}
-    matchConnectorByEl.delete(el);
-    const idx = matchConnectorHandles.indexOf(h);
-    if (idx >= 0) matchConnectorHandles.splice(idx, 1);
-  }
-  function attachMatchConnectorFor(el) {
-    if (!el || !UI?.renderMatchConnectors) return null;
-    destroyMatchConnectorFor(el);
-    const h = UI.renderMatchConnectors(el);
-    if (h) {
-      matchConnectorByEl.set(el, h);
-      matchConnectorHandles.push(h);
-    }
-    return h;
-  }
-  function destroyMatchConnectors() {
-    while (matchConnectorHandles.length) {
-      try { matchConnectorHandles.pop()?.destroy?.(); } catch {}
-    }
   }
   function templateNote(text) {
     const el = document.getElementById('bank-template-note');
@@ -194,7 +169,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     let swReloaded = false;
     const reloadOnSwUpdate = ver => {
       if (swReloaded) return;
-      const tag = String(ver || 'v3.4.64');
+      const tag = String(ver || 'v3.4.65');
       try {
         if (sessionStorage.getItem('qm_sw_reloaded') === tag) return;
         sessionStorage.setItem('qm_sw_reloaded', tag);
@@ -203,7 +178,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       location.reload();
     };
     navigator.serviceWorker.addEventListener?.('controllerchange', () => {
-      if (hadController) reloadOnSwUpdate('v3.4.64');
+      if (hadController) reloadOnSwUpdate('v3.4.65');
     });
     navigator.serviceWorker.addEventListener?.('message', ev => {
       if (ev.data?.type === 'QUIZMASTER_SW_UPDATED') reloadOnSwUpdate(ev.data.version);
@@ -2100,7 +2075,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const mineView = mine && !opts.edit ? `<p class="qm-explain-row qm-explain-mine-view"><b>Của bạn:</b> ${escapeHtml(mine)}</p>` : '';
     const editor = opts.edit ? `<div class="qm-explain-mine"><label>Giải thích của bạn (sửa được, áp dụng cho mọi chủ đề)<textarea class="search-input" data-explain-text rows="3" placeholder="Viết cách giải, mẹo nhớ hoặc lý do chọn đáp án...">${escapeHtml(mine)}</textarea></label><button type="button" class="btn btn-primary" data-save-explain>Lưu giải thích</button></div>` : '';
     const title = e ? e.title : mine ? 'Giải thích của bạn' : 'Thêm giải thích cho câu này';
-    return `<details class="qm-explain" data-explain-key="${escapeHtml(key)}"${open ? ' open' : ''}><summary><span class="qm-explain-tag">Giải thích</span><span class="qm-explain-title">${escapeHtml(title)}</span>${res}</summary>
+    return `<details class="qm-explain${e || mine ? '' : ' is-empty'}" data-explain-key="${escapeHtml(key)}"${open ? ' open' : ''}><summary><span class="qm-explain-tag">Giải thích</span><span class="qm-explain-title">${escapeHtml(title)}</span>${res}</summary>
       ${auto}${mineView}${editor}
     </details>`;
   }
@@ -2900,7 +2875,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       optLbl.classList.toggle('is-struck');
     });
     grid.addEventListener('change', e => {
-      if (e.target.closest('.qm-note-box, .qm-tutor-box')) return;
+      if (e.target.closest('.qm-note-box, .qm-tutor-box, .qm-explain')) return;
       const ed = e.target.closest('.ai-editor');
       if (ed) saveFromEditor(ed);
     });
@@ -3381,24 +3356,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (type === 'fill') return { blanks: [...ed.querySelectorAll('input[data-blank]')].map(i => i.value.trim()) };
     return { choices: [...ed.querySelectorAll('input[data-choice]:checked')].map(i => i.value) };
   }
-  function paintEditorMatchColors(ed) {
-    if (!ed || ed.dataset.type !== 'match') return;
-    ed.querySelectorAll('.qm-match-item').forEach(el => {
-      el.classList.remove('qm-match-pair-0', 'qm-match-pair-1', 'qm-match-pair-2', 'qm-match-pair-3', 'qm-match-pair-4', 'qm-match-pair-5');
-      delete el.dataset.matchPair;
-    });
-    [...ed.querySelectorAll('select[data-a]')].forEach((sel, idx) => {
-      if (!sel.value) return;
-      const cls = `qm-match-pair-${idx % 6}`;
-      ed.querySelectorAll(`[data-pair-a="${sel.dataset.a}"]`).forEach(el => {
-        el.classList.add(cls);
-        el.dataset.matchPair = String(idx);
-      });
-      ed.querySelectorAll(`[data-pair-b="${sel.value}"]`).forEach(el => {
-        el.classList.add(cls);
-        el.dataset.matchPair = String(idx);
-      });
-    });
+  function pairTargetHtml(q, bKey, highlightTerms = []) {
+    const b = (q?.matchData?.colB || []).find(x => String(x.key) === String(bKey));
+    return b ? formatWithHighlight(b.text, highlightTerms) : 'Chưa ghép, bấm để chọn';
   }
   function saveFromEditor(ed) {
     const key = ed.dataset.key;
@@ -3411,9 +3371,17 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
     const val = readEditor(ed);
     if (ed.dataset.type === 'match') {
-      paintEditorMatchColors(ed);
-      const wrap = ed.querySelector('.bank-source-columns');
-      if (wrap) matchConnectorByEl.get(wrap)?.update?.();
+      ed.querySelectorAll('.kho-pair').forEach(row => {
+        const bKey = row.querySelector('select[data-a]')?.value || '';
+        row.classList.toggle('is-empty', !bKey);
+        row.querySelector('.kho-pair-text').innerHTML = pairTargetHtml(q, bKey);
+      });
+    } else if (ed.dataset.type === 'fill') {
+      ed.closest('.kho-card')?.querySelectorAll('[data-fill]').forEach(el => {
+        const text = val.blanks[Number(el.dataset.fill)] || '';
+        el.textContent = text || el.dataset.gap;
+        el.classList.toggle('is-empty', !text);
+      });
     } else if (ed.dataset.type === 'multiplechoice') {
       const pickedSet = new Set(val.choices || []);
       ed.querySelectorAll('.raw-options label').forEach(lbl => {
@@ -4135,49 +4103,41 @@ document.addEventListener("DOMContentLoaded", async () => {
     const keyByText = (col, text, fallback) => (text ? col.find(x => x.text === text)?.key : null) ?? fallback;
     return (pairs || []).map(p => ({ ...p, a: keyByText(A, p.colA, p.a), b: keyByText(B, p.colB, p.b) }));
   }
-  function draftEditor(q, highlightTerms = []) {
+  // Điền đáp án thẳng vào chỗ trống của đề để đọc liền cả câu. Số chỗ trống không khớp số ô thì giữ nguyên đề.
+  function fillStemBlanks(html, q, blanks = []) {
+    const gap = /_{2,}|\.{4,}|…{2,}/g;
+    if ((html.match(gap) || []).length !== (q.blankCount || 1)) return html;
+    let i = 0;
+    return html.replace(gap, m => {
+      const text = blanks[i] || '';
+      return `<span class="kho-stem-fill${text ? '' : ' is-empty'}" data-fill="${i++}" data-gap="${m}">${escapeHtml(text || m)}</span>`;
+    });
+  }
+  function draftEditor(q, highlightTerms = [], explain = '') {
     if (!AI || !AI.answerable(q)) return Q.answerState(q) !== 'missing' ? missingNotice(q) + answerMarkup(q) : missingNotice(q);
     const key = Q.keyOf(q), d = khoAnswer(q), v = d?.value || {}, type = Q.typeOf(q), lock = d?.locked ? ' disabled' : '';
     renderedRaw.set(key, q);
     const uid = 'ai' + renderedRaw.size;
     let body;
     if (type === 'match') {
-      // (#13) Hai cột hiển thị như trang thật kèm mã màu cặp + hover đối chiếu
-      const pairMap = new Map(), livePairs = remapPairsByText(q, v.pairs);
-      livePairs.forEach((p, idx) => {
-        if (p?.a && p?.b) pairMap.set(String(p.a), { b: String(p.b), idx });
-      });
-      const colAHtml = (q.matchData.colA || []).map(item => {
-        const hit = pairMap.get(String(item.key));
-        const pCls = hit ? ` qm-match-pair-${hit.idx % 6}` : '';
-        const pAttr = hit ? ` data-match-pair="${hit.idx}"` : '';
-        return `<div class="qm-match-item${pCls}" data-pair-a="${escapeHtml(item.key)}"${pAttr}><b>${escapeHtml(item.key)}.</b> ${formatWithHighlight(item.text, highlightTerms)}</div>`;
-      }).join('');
-      const colBHtml = (q.matchData.colB || []).map(item => {
-        const hit = [...pairMap.values()].find(x => x.b === String(item.key));
-        const pCls = hit ? ` qm-match-pair-${hit.idx % 6}` : '';
-        const pAttr = hit ? ` data-match-pair="${hit.idx}"` : '';
-        return `<div class="qm-match-item${pCls}" data-pair-b="${escapeHtml(item.key)}"${pAttr}><b>${escapeHtml(item.key)}.</b> ${formatWithHighlight(item.text, highlightTerms)}</div>`;
-      }).join('');
-      const matchRows = (q.matchData.colA || []).map(a => {
-        const hit = pairMap.get(String(a.key));
-        const pCls = hit ? ` qm-match-pair-${hit.idx % 6}` : '';
-        const pAttr = hit ? ` data-match-pair="${hit.idx}"` : '';
-        return `<label class="ai-match-row qm-match-item${pCls}" data-pair-a="${escapeHtml(a.key)}"${pAttr} title="${escapeHtml(a.text)}"><b>${escapeHtml(a.key)}</b><span aria-hidden="true">→</span><select${lock} data-a="${escapeHtml(a.key)}" aria-label="Ghép ${escapeHtml(a.key)}. ${escapeHtml(a.text)}"><option value="">-</option>${q.matchData.colB.map(b => `<option value="${escapeHtml(b.key)}" ${livePairs.some(p => p.a === a.key && p.b === b.key) ? 'selected' : ''}>${escapeHtml(b.key)}</option>`).join('')}</select></label>`;
-      }).join('');
-      body = `<div class="bank-source-columns raw-source-columns"><div><strong>Cột A</strong>${colAHtml}</div><div><strong>Cột B</strong>${colBHtml}</div></div><div class="ai-match">${matchRows}</div><p class="qm-match-note">Trang LMS chấm câu nối cột theo <b>số</b> ở cột B; chữ cạnh mỗi số bị xáo lại mỗi lượt. Hãy nhớ và chốt đáp án theo số (vd a → 2), chữ ở Cột B chỉ là bản chụp một lượt.</p>`;
+      const livePairs = remapPairsByText(q, v.pairs);
+      body = `<div class="kho-pairs">${(q.matchData.colA || []).map(a => {
+        const bKey = livePairs.find(p => String(p.a) === String(a.key))?.b ?? '';
+        const options = q.matchData.colB.map(b => `<option value="${escapeHtml(b.key)}" ${String(b.key) === String(bKey) ? 'selected' : ''}>${escapeHtml(b.key)}. ${escapeHtml(b.text)}</option>`).join('');
+        return `<label class="kho-pair${bKey ? '' : ' is-empty'}"><span class="kho-pair-a"><b>${escapeHtml(a.key)}</b><span>${formatWithHighlight(a.text, highlightTerms)}</span></span><span class="kho-pair-b"><span class="kho-pair-text">${pairTargetHtml(q, bKey, highlightTerms)}</span><select${lock} data-a="${escapeHtml(a.key)}" aria-label="Ghép ${escapeHtml(a.key)}. ${escapeHtml(a.text)}"><option value="">Chưa ghép</option>${options}</select></span></label>`;
+      }).join('')}</div>`;
     } else if (type === 'sequences') {
       const items = q.sequenceItems?.length ? q.sequenceItems : q.steps;
       const order = v.order?.length === items.length && v.order.every(s => items.includes(s)) ? v.order : items;
       body = `<ol class="ai-seq">${order.map((s, sIdx) => `<li draggable="${!lock}" data-step="${escapeHtml(s)}"><span class="ai-grip" aria-hidden="true">⠿</span><span class="ai-seq-num" aria-hidden="true">${sIdx + 1}</span><span class="ai-step">${formatWithHighlight(s, highlightTerms)}</span><button type="button"${lock} data-move="-1" aria-label="Chuyển lên">↑</button><button type="button"${lock} data-move="1" aria-label="Chuyển xuống">↓</button></li>`).join('')}</ol>`;
     } else if (type === 'fill') {
       const foldedTerms = (highlightTerms || []).map(t => (UI?.fold ? UI.fold(t) : String(t).toLowerCase())).filter(t => t.length >= 2);
-      body = Array.from({ length: q.blankCount || 1 }, (_, i) => {
+      body = `<div class="kho-fills">${Array.from({ length: q.blankCount || 1 }, (_, i) => {
         const valStr = String(v.blanks?.[i] || '');
         const fVal = UI?.fold ? UI.fold(valStr) : valStr.toLowerCase();
         const isHit = foldedTerms.length > 0 && valStr && foldedTerms.some(t => fVal.includes(t));
-        return `<input${lock} class="search-input ai-blank${isHit ? ' is-find-match' : ''}" data-blank="${i}" aria-label="Ô trống ${i + 1}" placeholder="Ô ${i + 1}" value="${escapeHtml(valStr)}">`;
-      }).join('');
+        return `<label class="kho-fill"><span>${(q.blankCount || 1) > 1 ? `Ô ${i + 1}` : 'Đáp án'}</span><input${lock} size="${Math.max(12, valStr.length + 2)}" class="search-input ai-blank${isHit ? ' is-find-match' : ''}" data-blank="${i}" aria-label="Ô trống ${i + 1}" placeholder="Nhập đáp án" value="${escapeHtml(valStr)}"></label>`;
+      }).join('')}</div>`;
     } else {
       const isSingle = q.selectionMode !== 'multiple'
         && !((Q.expected(q)?.length || 0) > 1)
@@ -4188,10 +4148,12 @@ document.addEventListener("DOMContentLoaded", async () => {
       const pickedLabel = d?.locked ? 'ĐÃ CHỐT' : 'ĐÃ CHỌN';
       body = `<div class="raw-options">${q.options.map((o, idx) => {
         const isPicked = !!v.choices?.includes(o);
-        return `<label${isPicked ? ' class="is-picked"' : ''}><input${lock} type="${input}" class="${indCls}" name="${uid}" data-choice value="${escapeHtml(o)}" ${isPicked ? 'checked' : ''}>${idx < 4 ? `<span class="kho-opt-key" aria-hidden="true">${idx + 1}</span>` : ''}<span class="kho-opt-text">${formatWithHighlight(o, highlightTerms)}</span>${isPicked ? `<span class="kho-opt-picked-tag">${pickedLabel}</span>` : ''}</label>`;
+        return `<label${isPicked ? ' class="is-picked"' : ''}><input${lock} type="${input}" class="${indCls}" name="${uid}" data-choice value="${escapeHtml(o)}" ${isPicked ? 'checked' : ''}><span class="kho-opt-key" aria-hidden="true">${idx + 1}</span><span class="kho-opt-text">${formatWithHighlight(o, highlightTerms)}</span>${isPicked ? `<span class="kho-opt-picked-tag">${pickedLabel}</span>` : ''}</label>`;
       }).join('')}</div>`;
     }
-    return `<div class="ai-editor${d?.locked ? ' is-locked' : ''}" data-key="${escapeHtml(key)}" data-type="${type}">${body}${verificationMarkup(q, key, d)}${buildUnifiedFooter(q, d, { answerable: true, inDeleted: false })}</div>`;
+    const proof = verificationMarkup(q, key, d);
+    const asideEmpty = !proof && explain.includes('qm-explain is-empty');
+    return `<div class="ai-editor${d?.locked ? ' is-locked' : ''}" data-key="${escapeHtml(key)}" data-type="${type}"><div class="kho-answer">${body}</div><div class="kho-aside${asideEmpty ? ' is-empty' : ''}">${explain}${proof}</div>${buildUnifiedFooter(q, d, { answerable: true, inDeleted: false })}</div>`;
   }
   // Câu chỉ mới thấy ở trang kết quả (hoặc nhập thiếu) nên chưa có hai cột/lựa chọn/các bước để làm bài.
   function missingNotice(q) {
@@ -4448,7 +4410,6 @@ document.addEventListener("DOMContentLoaded", async () => {
       ? `<button type="button" class="qm-mini-tag${isAnom ? ' is-warn' : ''}" data-filter-family="${escapeHtml(fam.id)}" title="Lọc ${fam.count} câu cùng dạng biến thể">${isAnom ? `Lệch cụm (${fam.count})` : `Cụm ${fam.count} câu`}</button>`
       : '';
     const pinBadge = note?.pinned ? '<span class="qm-pin-badge">Ghim</span>' : '';
-    const wrongBadge = provenWrong ? '<span class="qm-wrong-badge" title="Chứng minh 100% sai từ điểm % nộp bài (không phỏng đoán)">Câu sai</span>' : '';
     const driftBadge = q.driftDetected ? '<span class="qm-mini-tag is-warn" title="Nội dung đề đã thay đổi trên LMS">Đề đổi</span>' : '';
     const tagsHtml = (note?.tags || []).slice(0, 3).map(t => `<span class="qm-tag-pill">#${escapeHtml(t)}</span>`).join('');
     // Spine left border reserved strictly for exceptions: alert (Rose) overrides locked (Emerald)
@@ -4459,10 +4420,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     const hasInlineEditor = !inDeleted && AI && AI.answerable(q);
     const imgHtml = questionImagesHtml(q);
     renderedRaw.set(key, q);
+    const explain = inDeleted ? '' : explainHtml(q, { edit: true });
+    let stem = formatQuestionStemHtml(q.question, highlightTerms);
+    if (hasInlineEditor && qType === 'fill') stem = fillStemBlanks(stem, q, khoAnswer(q)?.value?.blanks);
     return `<article class="bank-card bank-record kho-card state-${inDeleted ? 'deleted' : state}${cardMod}" data-type="${escapeHtml(qType)}" data-key="${escapeHtml(key)}">
-      <header class="kho-card-head"><label class="kho-pick" title="Chọn câu này"><input type="checkbox" data-select ${selected.has(key) ? 'checked' : ''} aria-label="Chọn câu ${cardIdxNum}"><span class="kho-num kho-index-stamp ${typeCls}">${cardIdxStamp}</span></label><span class="q-type-badge kho-badge ${typeCls}">${typeLabels[qType] || escapeHtml(q.type)}</span><span class="kho-topic kho-topic-tag ${topicCls}"><span class="qm-topic-dot ${topicCls}" aria-hidden="true"></span>${escapeHtml(tpName)}</span>${pinBadge}${wrongBadge}${driftBadge}${famBadge}${tagsHtml}<span class="kho-state kho-state-${inDeleted ? 'deleted' : state}${pillMod}">${pillText}</span></header>
-      <h3 class="bank-card-q kho-q-text">${formatQuestionStemHtml(q.question, highlightTerms)}</h3>${imgHtml}${inDeleted ? '' : explainHtml(q, { edit: true })}
-      ${inDeleted ? '' : `<div class="bank-record-answer">${draftEditor(q, highlightTerms)}</div>`}
+      <header class="kho-card-head"><label class="kho-pick" title="Chọn câu này"><input type="checkbox" data-select ${selected.has(key) ? 'checked' : ''} aria-label="Chọn câu ${cardIdxNum}"><span class="kho-num kho-index-stamp ${typeCls}">${cardIdxStamp}</span></label><span class="q-type-badge kho-badge ${typeCls}">${typeLabels[qType] || escapeHtml(q.type)}</span><span class="kho-topic kho-topic-tag ${topicCls}"><span class="qm-topic-dot ${topicCls}" aria-hidden="true"></span>${escapeHtml(tpName)}</span>${pinBadge}${driftBadge}${famBadge}${tagsHtml}<span class="kho-state kho-state-${inDeleted ? 'deleted' : state}${pillMod}"${provenWrong ? ' title="Chứng minh 100% sai từ điểm % nộp bài (không phỏng đoán)"' : ''}>${pillText}</span></header>
+      <h3 class="bank-card-q kho-q-text">${stem}</h3>${imgHtml}
+      ${inDeleted ? '' : `<div class="bank-record-answer">${draftEditor(q, highlightTerms, explain)}</div>${hasInlineEditor ? '' : explain}`}
       ${hasInlineEditor ? '' : buildUnifiedFooter(q, khoAnswer(q), { answerable: false, inDeleted })}
     </article>`;
   }
@@ -4478,8 +4442,6 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     const filtered = getFilteredBank();
     const stillVisible = filtered.some(x => Q.keyOf(x) === key);
-    const oldWrap = oldEl.querySelector?.('.bank-source-columns');
-    if (oldWrap) destroyMatchConnectorFor(oldWrap);
 
     // Sửa đáp án thì thẻ ở lại trang đang xem (vd tab Cần kiểm tra); chỉ khi chốt hoặc xóa câu mới rời danh sách.
     if (!stillVisible && (khoState(q) === 'locked' || isDeleted(q))) {
@@ -4537,8 +4499,6 @@ document.addEventListener("DOMContentLoaded", async () => {
       setTimeout(clearSweep, 480);
     }
     if (!khoCompactView) {
-      const nextWrap = newEl.querySelector?.('.bank-source-columns');
-      if (nextWrap) attachMatchConnectorFor(nextWrap);
     }
     const summary = updateKhoSummaryCounts();
     paintBulk(summary.filtered);
@@ -4688,7 +4648,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (fgBtn) fgBtn.classList.toggle('active', familyGroupMode);
 
     const grid = document.getElementById('bank-items-grid');
-    destroyMatchConnectors();
     const viewBtn = document.getElementById('kho-view-toggle');
     if (viewBtn) viewBtn.textContent = khoCompactView ? 'Dạng thẻ' : 'Dạng bảng';
     grid.classList.toggle('is-compact', khoCompactView);
@@ -4797,11 +4756,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         lockedCard.addEventListener('animationend', clearSweep, { once: true });
         setTimeout(clearSweep, 480);
       }
-    }
-    if (UI?.renderMatchConnectors && !khoCompactView) {
-      grid.querySelectorAll('.bank-source-columns').forEach(wrap => {
-        attachMatchConnectorFor(wrap);
-      });
     }
     renderEmptyState(filtered.length, anomalyKeySet.size);
     paintBulk(filtered);
@@ -7365,7 +7319,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       { category: 'Công cụ', title: 'Xem Thống kê độ phủ, 417-Tile & Kế hoạch thi', subtitle: 'Độ phủ chủ đề, đồng thuận AI, bản đồ 417 câu', run: () => openAnalyticsDashboard() },
       { category: 'Công cụ', title: 'Kiểm tra sức khỏe & Sao lưu 5 mốc (SHA-256)', subtitle: 'Supabase, Telemetry, bộ nhớ ảnh, khôi phục nhanh', run: () => openHealthBackupModal() },
       { category: 'Công cụ', title: 'Mở Hướng dẫn nhanh 4 bước (Onboarding)', run: () => UI?.openOnboardingModal?.() },
-      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.64', run: () => UI?.openChangelogModal?.('3.4.64') },
+      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.65', run: () => UI?.openChangelogModal?.('3.4.65') },
       { category: 'Công cụ', title: 'Thu gọn / mở rộng thanh bộ lọc bên trái', shortcut: '[', run: () => UI?.display?.toggleSidebar?.() },
       { category: 'Công cụ', title: 'Đổi giao diện Sáng / Tối / Giấy ấm', subtitle: `Hiện tại: ${UI?.theme?.label?.() || 'Sáng'}`, run: () => UI?.theme?.cycle?.() },
       { category: 'Công cụ', title: 'Đổi mật độ thẻ: Thoáng / Gọn', subtitle: `Hiện tại: ${UI?.display?.get?.().density === 'compact' ? 'Gọn' : 'Thoáng'}`, run: () => UI?.display?.setDensity?.(UI.display.get().density === 'compact' ? 'comfortable' : 'compact') },
@@ -7624,15 +7578,15 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById('btn-header-projector')?.addEventListener('click', () => { closeTools(); openProjectorForKho(); });
     document.getElementById('btn-header-shortcuts')?.addEventListener('click', () => { closeTools(); UI.openShortcutsModal(); });
     document.getElementById('btn-header-onboarding')?.addEventListener('click', () => { closeTools(); UI.openOnboardingModal?.(); });
-    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.64'); });
+    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.65'); });
     // Huy hiệu phiên bản: extension đọc từ manifest (bản đang thật sự chạy), web dùng bản dựng.
     const verBtn = document.getElementById('app-version');
     if (verBtn) {
-      let ver = '3.4.64';
+      let ver = '3.4.65';
       try { if (extStore) ver = chrome.runtime.getManifest().version || ver; } catch {}
       verBtn.textContent = `v${ver}`;
       verBtn.title = `QuizMaster ${ver} (${extStore ? 'Extension' : 'Web'}). Bấm để xem Có gì mới.`;
-      verBtn.addEventListener('click', () => UI.openChangelogModal?.('3.4.64'));
+      verBtn.addEventListener('click', () => UI.openChangelogModal?.('3.4.65'));
     }
     document.getElementById('kho-focus-triage')?.addEventListener('click', () => openFocusTriage(0));
     document.getElementById('kho-add-question')?.addEventListener('click', () => openManualQuestionModal(null));
@@ -8093,14 +8047,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     window.addEventListener('hashchange', () => { handleHashDeepLink().catch(() => {}); });
     handleHashDeepLink().catch(() => {});
 
-    // 5. One-time What's New (v3.4.64) check
+    // 5. One-time What's New (v3.4.65) check
     try {
       const seen = localStorage.getItem('qm_changelog_seen');
-      if (seen && seen !== '3.4.64' && UI?.openChangelogModal) {
+      if (seen && seen !== '3.4.65' && UI?.openChangelogModal) {
         // Show only for upgrading users who already used an earlier version
-        UI.openChangelogModal('3.4.64');
+        UI.openChangelogModal('3.4.65');
       } else if (!seen) {
-        localStorage.setItem('qm_changelog_seen', '3.4.64');
+        localStorage.setItem('qm_changelog_seen', '3.4.65');
       }
     } catch {}
     initMotionLayer();
@@ -8165,7 +8119,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             ok: false,
             staleSw: isStale,
             error: isStale
-              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.64). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
+              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.65). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
               : msg
           };
         });
@@ -8482,7 +8436,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       } else if (connected) {
         connPill.className = 'qm-runner-conn-pill is-connected';
         connPill.textContent = extStore
-          ? (runnerSwVerified ? 'Extension v3.4.64 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
+          ? (runnerSwVerified ? 'Extension v3.4.65 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
           : `Vercel ↔ Extension${runnerBridgeVersion ? ' v' + runnerBridgeVersion : ''} · Tự động đầy đủ`;
       } else {
         connPill.className = 'qm-runner-conn-pill is-connected';

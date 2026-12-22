@@ -1220,8 +1220,22 @@ describe('E2E Mock LMS (learning2ne1.com) integration', () => {
       assert.ok(doc.querySelector('.mode-switch .qm-slide-pill'), '.mode-switch must have .qm-slide-pill');
       assert.ok(doc.querySelector('#lab-sub-tabs .qm-slide-pill'), '#lab-sub-tabs must have .qm-slide-pill');
 
-      // Verify v3.1.0 Match connectors (.qm-match-wires-svg) & FLIP reorder on Sắp xếp card
-      assert.ok(doc.querySelector('#bank-items-grid .qm-match-wires-svg'), 'Nối cột card must mount .qm-match-wires-svg');
+      // Nối cột: mỗi cặp là một hàng, đổi ô chọn thì chữ vế phải đổi theo ngay
+      const pairRow = doc.querySelector('#bank-items-grid .kho-card[data-type="match"] .kho-pair');
+      assert.ok(pairRow?.querySelector('select[data-a]'), 'Nối cột card must render one .kho-pair row per column A item');
+      assert.ok(pairRow.querySelector('.kho-pair-text'), 'Nối cột row must show the paired column B text');
+      const pairSelect = pairRow.querySelector('select[data-a]');
+      pairSelect.value = '';
+      pairSelect.dispatchEvent({ type: 'change', bubbles: true });
+      assert.ok(pairRow.classList.contains('is-empty'), 'Clearing a pair must mark its row empty in place');
+      assert.match(pairRow.querySelector('.kho-pair-text').textContent, /Chưa ghép/);
+      // Điền từ: chữ trong đề đổi theo ô đáp án
+      const fillCard = doc.querySelector('#bank-items-grid .kho-card[data-type="fill"]');
+      const fillInput = fillCard.querySelector('input[data-blank]');
+      fillInput.value = 'Manchester';
+      fillInput.dispatchEvent({ type: 'change', bubbles: true });
+      assert.equal(fillCard.querySelector('[data-fill]').textContent, 'Manchester', 'Stem blank must mirror the fill answer');
+      // FLIP reorder on Sắp xếp card
       const seqMoveBtn = doc.querySelector('#bank-items-grid .ai-seq [data-move="1"]');
       assert.ok(seqMoveBtn, 'Sắp xếp card must have [data-move="1"] reorder button');
       seqMoveBtn.click();
