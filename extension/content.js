@@ -674,6 +674,8 @@
       const btn = e.target?.closest?.('button,input[type="submit"],a');
       if (btn && /nộp bài|nop bai|submit|hoàn thành/i.test(btn.textContent || btn.value || '')) {
         savePendingAttemptSnapshot(true);
+        const snap = readUserSelectionsFromDOM();
+        logRecord('submit_click', { items: snap?.items?.length || 0, filled: (snap?.items || []).filter(it => it.value).length, attemptId: snap?.attemptId || '', topic: snap?.topicKey || '', auto: !!runnerManagedBitId });
       }
     }, true);
     setTimeout(() => savePendingAttemptSnapshot(true), 800);

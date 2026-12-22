@@ -13,7 +13,8 @@
     'quizmaster_runner_topic_action',
     'quizmaster_runner_tile_windows',
     'quizmaster_runner_update_settings',
-    'quizmaster_runner_reset_stats'
+    'quizmaster_runner_reset_stats',
+    'quizmaster_record_diag'
   ]);
 
   function getExtVersion() {
@@ -86,6 +87,7 @@
       if (changes.quizmaster_ai_answers || changes.quizmaster_attempts || changes.quizmaster_deduction) {
         postToPage({ type: 'bank_updated' });
       }
+      if (changes.quizmaster_record_log || changes.quizmaster_attempts) postToPage({ type: 'diag_changed' });
     });
   }
 

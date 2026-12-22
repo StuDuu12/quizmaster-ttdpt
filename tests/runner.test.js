@@ -429,7 +429,7 @@ describe('v3.4.0 MV3 Service Worker 3-Topic Runner E2E orchestration', () => {
     const after = await h.send({ type: 'quizmaster_runner_get_state' });
     assert.equal(after.state.active, false);
     assert.equal(after.state.topics['31'].tabId, null);
-    assert.equal(after.runnerApiVersion, '3.4.61');
+    assert.equal(after.runnerApiVersion, '3.4.62');
     const probeUpd = await h.send({ type: 'quizmaster_runner_update_settings', settings: { probeMode: true } });
     assert.equal(probeUpd.ok, true);
     assert.equal(probeUpd.state.probeMode, true, 'probeMode setting must persist cleanly');
@@ -642,6 +642,8 @@ describe('v3.4.0 MV3 Service Worker 3-Topic Runner E2E orchestration', () => {
     assert.match(bridgeSrc, /qmExtBridge/);
     assert.match(bridgeSrc, /bank_updated/);
     assert.equal(/quizmaster_ai_ask|quizmaster_sync_now/.test(bridgeSrc), false, 'web-bridge.js must only allowlist runner commands');
+    assert.match(bridgeSrc, /'quizmaster_record_diag'/, 'web page must be able to read the recording log');
+    assert.match(fs.readFileSync(path.join(extDir, 'background.js'), 'utf8'), /message\?\.type === 'quizmaster_record_diag'/);
 
     const css = fs.readFileSync(path.join(rootDir, 'style.css'), 'utf8');
     const opens = (css.match(/\{/g) || []).length;

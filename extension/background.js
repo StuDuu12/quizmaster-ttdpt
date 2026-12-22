@@ -43,6 +43,16 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       .catch(error => respond({ ok: false, error: String(error.message || error) }));
     return true;
   }
+  if (message?.type === 'quizmaster_record_diag') {
+    // Cho trang web (qua web-bridge) xem nhật ký ghi lượt của máy này: trang web không đọc được chrome.storage.
+    chrome.storage.local.get(['quizmaster_record_log', 'quizmaster_attempts', QuizSync.STATE_KEY]).then(d => {
+      const atts = Array.isArray(d.quizmaster_attempts) ? d.quizmaster_attempts : [];
+      const newest = atts.reduce((m, a) => (String(a?.recordedAt || '') > m ? String(a.recordedAt) : m), '');
+      const st = d[QuizSync.STATE_KEY] || {};
+      respond({ ok: true, version: chrome.runtime.getManifest().version, log: d.quizmaster_record_log || [], attempts: atts.length, newestAttemptAt: newest, syncAt: st.last?.at || '', syncError: st.error || '' });
+    }).catch(error => respond({ ok: false, error: String(error.message || error) }));
+    return true;
+  }
   if (message?.type === 'quizmaster_run_deduction') {
     queued(() => recomputeDeduction())
       .then(res => {
@@ -1108,8 +1118,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.61';
-      return { ok: true, runnerApiVersion: '3.4.61', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.62';
+      return { ok: true, runnerApiVersion: '3.4.62', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 
@@ -1155,8 +1165,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.61';
-      return { ok: true, runnerApiVersion: '3.4.61', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.62';
+      return { ok: true, runnerApiVersion: '3.4.62', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 
