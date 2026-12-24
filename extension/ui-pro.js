@@ -3019,7 +3019,7 @@
           return { ...p, num: mappedNum };
         });
       }
-      q._matchKeyRemap = Object.fromEntries(oldKeyToNewKey.entries());
+      q._matchRef = { matchData: { colA: q.matchData.colA, colB: origColB } }; // để đọc đáp án chỉ có số theo thứ tự trước khi xáo
     } else if (type === 'sequences') {
       const srcSteps = Array.isArray(q.sequenceItems) && q.sequenceItems.length
         ? q.sequenceItems
@@ -3095,11 +3095,7 @@
               d.value.order.every((s, idx) => fold(s) === fold(userAns[idx]));
           } else if (type === 'match' && d.value.pairs?.length) {
             // Câu nối bỏ trống tính là sai (trước đây bị loại khỏi mẫu số làm điểm cao giả).
-            const remap = q._matchKeyRemap || {};
-            isCorrect = !!(userAns && typeof userAns === 'object') && d.value.pairs.every(p => {
-              const expKey = remap[String(p.b)] || String(p.b);
-              return String(userAns[p.a]) === String(expKey);
-            });
+            isCorrect = !!(userAns && typeof userAns === 'object') && getCore().rekeyMatchPairs(q, d.value, q._matchRef).every(p => p.b !== '' && String(userAns[p.a]) === String(p.b));
           }
         }
       }
@@ -4437,7 +4433,7 @@
           `;
         }).join('')}</div>`;
       } else if (type === 'match' && q.matchData) {
-        const pairMap = new Map((draft?.value?.pairs || []).map((p, idx) => [String(p.a), { b: String(p.b), idx }]));
+        const pairMap = new Map(getCore().rekeyMatchPairs(q, draft?.value).map((p, idx) => [String(p.a), { b: String(p.b), idx }]));
         const colA = (q.matchData.colA || []).map((a, idx) => {
           const hit = pairMap.get(String(a.key));
           const pCls = hit ? ` qm-match-pair-${hit.idx % 6}` : '';
@@ -6485,6 +6481,11 @@
 
   /* --- In-App What's New Changelog Modal --- */
   const CHANGELOG_ENTRIES = {
+    '3.4.67': [
+      { group: 'Noi cot ghep theo noi dung chu', items: ['Trang LMS dao cot B moi luot: dap an trong Kho gan theo noi dung, khi dien se tu tim dung so cua luot do', 'Trong Kho, Luyen tap va Lich su luot cung so theo noi dung, khong theo so'] },
+      { group: 'Het nhan Cau sai oan', items: ['Dap an nam trong luot dat 100% khong con bi suy luan gian tiep ghi la Sai', 'Tinh ca cac luot 100% cu, khong chi 500 luot moi nhat'] },
+      { group: 'Xuat Word .docx', items: ['Menu Xuat / Nhap: xuat cau dang loc ra Word, chia theo chu de, co anh, dap an ABCD va dau Dung/Sai'] }
+    ],
     '3.4.66': [
       { group: 'Nut thu gon bo loc khong con de len the cau hoi', items: ['Khi cua so rong tu 960px tro xuong, bo loc nam phia tren danh sach nen nut thu gon o mep duoc an di; van dung duoc nut Bo loc canh tieu de'] }
     ],
@@ -6742,10 +6743,10 @@
 
   let activeChangelog = null;
 
-  function openChangelogModal(version = '3.4.66', opts = {}) {
+  function openChangelogModal(version = '3.4.67', opts = {}) {
     if (!hasDom()) return null;
     if (activeChangelog) activeChangelog.close();
-    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.66'];
+    const sections = CHANGELOG_ENTRIES[version] || CHANGELOG_ENTRIES['3.4.67'];
 
     const backdrop = document.createElement('div');
     backdrop.className = 'qm-modal-backdrop';

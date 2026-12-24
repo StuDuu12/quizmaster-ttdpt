@@ -73,14 +73,12 @@ test('single-choice N-1 elimination proves the final remaining option true', () 
   assert.deepEqual(res.provenTrue[key]?.value, { choices: ['Gamma'] });
 });
 
-test('canonicalAnswer for match questions compares by column-B number, since the LMS grades by number and reshuffles the text', () => {
+test('canonicalAnswer for match questions follows the text, since the LMS reshuffles column B', () => {
   const q1 = { type: 'match', matchData: { colA: [{ key: 'a', text: 'Audio' }, { key: 'b', text: 'Text' }], colB: [{ key: '1', text: '.mp3' }, { key: '2', text: '.txt' }] } };
   const q2 = { type: 'match', matchData: { colA: [{ key: 'a', text: 'Audio' }, { key: 'b', text: 'Text' }], colB: [{ key: '1', text: '.txt' }, { key: '2', text: '.mp3' }] } };
-  // Cùng một bộ số nộp ở hai lượt (chữ cạnh số khác nhau) là cùng một đáp án.
-  assert.equal(QuizVerifier.canonicalAnswer(q1, { pairs: [{ a: 'a', b: '1', colB: '.mp3' }, { a: 'b', b: '2', colB: '.txt' }] }),
-    QuizVerifier.canonicalAnswer(q2, { pairs: [{ a: 'a', b: '1', colB: '.txt' }, { a: 'b', b: '2', colB: '.mp3' }] }));
-  assert.notEqual(QuizVerifier.canonicalAnswer(q1, { pairs: [{ a: 'a', b: '1' }, { a: 'b', b: '2' }] }),
-    QuizVerifier.canonicalAnswer(q2, { pairs: [{ a: 'a', b: '2' }, { a: 'b', b: '1' }] }));
+  const sig = QuizVerifier.canonicalAnswer;
+  assert.equal(sig(q1, { pairs: [{ a: 'a', b: '1' }, { a: 'b', b: '2' }] }), sig(q2, { pairs: [{ a: 'a', b: '2' }, { a: 'b', b: '1' }] }));
+  assert.notEqual(sig(q1, { pairs: [{ a: 'a', b: '1' }, { a: 'b', b: '2' }] }), sig(q2, { pairs: [{ a: 'a', b: '1' }, { a: 'b', b: '2' }] }));
 });
 
 test('extractScoreFromDocument ignores pass threshold 80% and reads actual percentage or fraction', () => {
@@ -1452,12 +1450,18 @@ test('reconcile never unlocks or overwrites an answer the user locked by hand; m
   assert.deepEqual(r2.answers[key].value, { choices: ['b'] });   // câu do suy luận chốt thì vẫn được sửa theo suy luận
 });
 
-test('match answers keep their column-B number as identity, with or without saved text', () => {
-  const before = { type: 'match', question: 'M', matchData: { colA: [{ key: 'a', text: 'Action' }], colB: [{ key: '1', text: 'Click' }, { key: '2', text: 'Server' }] } };
-  const after = { type: 'match', question: 'M', matchData: { colA: [{ key: 'a', text: 'Action' }], colB: [{ key: '1', text: 'Server' }, { key: '2', text: 'Click' }] } };
-  const saved = { pairs: [{ a: 'a', b: '1', colA: 'Action', colB: 'Click' }] };
-  assert.equal(QuizVerifier.canonicalAnswer(after, saved), QuizVerifier.canonicalAnswer(before, { pairs: [{ a: 'a', b: '1' }] }));
-  assert.equal(QuizVerifier.canonicalAnswer(after, { pairs: [{ a: 'a', colB: 'Server' }] }), 'match:a=>1'); // thiếu số thì suy số từ chữ
+test('a saved match answer finds the right column-B number after the LMS reshuffles', () => {
+  const colA = [{ key: 'a', text: 'Action' }, { key: 'b', text: 'Host' }];
+  const before = { type: 'match', question: 'M', matchData: { colA, colB: [{ key: '1', text: 'Click' }, { key: '2', text: 'Server' }] } };
+  const after = { type: 'match', question: 'M', matchData: { colA, colB: [{ key: '1', text: 'Server' }, { key: '2', text: ' click ' }] } };
+  const keys = (...args) => QuizCore.rekeyMatchPairs(...args).map(p => p.a + p.b).join(' ');
+  const saved = { pairs: [{ a: 'a', b: '1', colA: 'Action', colB: 'Click' }, { a: 'b', b: '2', colA: 'Host', colB: 'Server' }] };
+  assert.equal(keys(after, saved), 'a2 b1');
+  assert.equal(QuizVerifier.canonicalAnswer(after, saved), QuizVerifier.canonicalAnswer(before, saved));
+  const numbersOnly = { pairs: [{ a: 'a', b: '1' }, { a: 'b', b: '2' }] };
+  assert.equal(keys(after, numbersOnly, before), 'a2 b1');   // chỉ có số: đọc theo bản câu gốc
+  assert.equal(keys(after, numbersOnly), 'a1 b2');
+  assert.equal(keys(after, { pairs: [{ a: 'a', b: '1', colA: 'Action', colB: 'Khác' }] }), 'a'); // không còn mục đó thì không đoán
 });
 
 test('a changed answer that scores 10/10 (or k of k filled) is proven, locked and beats an older hand-locked value', () => {
@@ -1517,7 +1521,7 @@ test('match answers are never locked or overwritten by attempt scores, only by t
   const k = QuizCore.keyOf(q), qs = { [k]: q };
   const wrong = { pairs: [{ a: 'a', b: '2' }, { a: 'b', b: '1' }] }, right = { pairs: [{ a: 'a', b: '1' }, { a: 'b', b: '2' }] };
   const ded = QuizVerifier.solveAttempts([{ id: 'x', total: 1, correct: 1, scorePct: 100, items: [{ key: k, value: wrong }] }], { questionsByKey: qs });
-  assert.equal(ded.provenTrue[k]?.direct, true);
+  assert.equal(ded.provenTrue[k], undefined); // số cột B bị xáo mỗi lượt: lượt 100% cũng không chứng minh được cặp nào
   const r = QuizVerifier.reconcileDraftsWithDeduction({ [k]: { value: right, by: 'claude', rev: 1 } }, ded, { questionsByKey: qs });
   assert.equal(r.newlyLocked, 0);
   assert.deepEqual(r.answers[k].value, right);                         // không bị ghi đè bằng cặp "10/10"
@@ -1590,4 +1594,46 @@ test('a lock proven by a full-score attempt is not unlocked by indirect inferenc
   const r = QuizVerifier.reconcileDraftsWithDeduction({ [key]: lock }, partial, { questionsByKey: qs });
   assert.equal(r.answers[key].locked, true);
   assert.equal(r.changedKeys.length, 0);
+});
+
+test('an answer inside a 100% attempt is never called wrong or conflicting by indirect deduction', () => {
+  const item = (key, t) => ({ key, value: { blanks: [t] } });
+  const full = { id: 'full', total: 2, correct: 2, scorePct: 100, items: [item('a', 'x'), item('b', 'y')] };
+  const zero = { id: 'zero', total: 2, correct: 0, scorePct: 0, items: [item('a', 'x'), item('c', 'z')] }; // lượt ghi nhầm, trái với lượt 100%
+  const ded = QuizVerifier.solveAttempts([zero, full]);
+  assert.equal(ded.provenTrue.a?.sig, 'fill:x');
+  assert.equal(ded.provenFalse.a, undefined);
+  assert.equal(ded.conflicted.a, undefined);
+  // Hai đáp án khác nhau cùng đạt 100% thì vẫn là mâu thuẫn.
+  const rival = { id: 'rival', total: 1, correct: 1, scorePct: 100, items: [item('a', 'w')] };
+  assert.equal(QuizVerifier.solveAttempts([full, rival]).conflicted.a?.length, 2);
+  // Chốt từ lượt 100% ở máy khác cũng được giữ khi máy này không có lượt đó.
+  const prior = direct => ({ priorProven: { a: { sig: 'fill:x', value: { blanks: ['x'] }, direct } } });
+  assert.equal(QuizVerifier.solveAttempts([zero], prior(true)).provenTrue.a?.sig, 'fill:x');
+  assert.equal(QuizVerifier.solveAttempts([zero], prior(false)).provenTrue.a, undefined);
+});
+
+test('withFullScoreAttempts brings back only the archived 100% attempts', () => {
+  const at = (id, correct, n = 2) => ({ id, total: 2, correct, items: Array.from({ length: n }, (_, i) => ({ key: 'k' + i })) });
+  const out = QuizVerifier.withFullScoreAttempts([at('new', 1)], [at('new', 2), at('old100', 2), at('old50', 1), at('missingItems', 2, 1), null]);
+  assert.deepEqual(out.map(a => a.id), ['new', 'old100']);
+});
+
+test('a match question neither spreads a wrong conclusion nor keeps an old "wrong by score" flag', () => {
+  const m = { type: 'match', questionId: '1', question: 'M', matchData: { colA: [{ key: 'a', text: 'A' }], colB: [{ key: '1', text: 'x' }, { key: '2', text: 'y' }] } };
+  const pair = { key: 'm', value: { pairs: [{ a: 'a', b: '1' }] } }, fill = { key: 'f', value: { blanks: ['q'] } };
+  const opts = { questionsByKey: { m } };
+  // Cùng số "1" nhưng cột B đã xáo: lượt 0% không được khiến câu điền từ bị coi là đúng hay sai ở lượt 50%.
+  const ded = QuizVerifier.solveAttempts([{ id: 'p', total: 1, correct: 0, items: [pair] }, { id: 'q', total: 2, correct: 1, items: [pair, fill] }], opts);
+  assert.deepEqual([ded.provenTrue, ded.provenFalse, ded.conflicted], [{}, {}, {}]);
+  assert.ok(!Object.keys(ded.suspicion).some(k => k.startsWith('~')));
+  const old = { m: { value: pair.value, locked: false, rev: 3, verify: { verdict: 'proven_wrong', citation: 'Suy luận điểm %' } } };
+  const r = QuizVerifier.reconcileDraftsWithDeduction(old, ded, opts);
+  assert.equal(r.answers.m.verify, undefined);
+  assert.deepEqual([r.answers.m.value, r.answers.m.rev], [pair.value, 4]);
+  assert.equal(QuizVerifier.reconcileDraftsWithDeduction(r.answers, ded, opts).changedKeys.length, 0); // chạy lại không ghi thêm
+  // Câu người dùng tự kiểm tra và chốt sau khi bị gắn Sai: giữ chốt, gỡ dấu Sai cũ.
+  const mine = { f: { value: fill.value, locked: true, userVerified: true, rev: 1, verify: { verdict: 'proven_wrong', citation: 'Suy luận điểm %' } } };
+  const u = QuizVerifier.reconcileDraftsWithDeduction(mine, ded, opts).answers.f;
+  assert.deepEqual([u.locked, u.verify], [true, undefined]);
 });

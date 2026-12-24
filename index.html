@@ -20,7 +20,7 @@
         </span>
         <div class="logo-text">
           <h1>QuizMaster</h1>
-          <button type="button" class="qm-version" id="app-version" translate="no" title="Phiên bản đang chạy. Bấm để xem Có gì mới.">v3.4.66</button>
+          <button type="button" class="qm-version" id="app-version" translate="no" title="Phiên bản đang chạy. Bấm để xem Có gì mới.">v3.4.67</button>
           <select id="header-course-select" class="filter-select" aria-label="Chọn học phần" title="Chuyển nhanh học phần">
             <option value="ttdpt">Truyền thông đa phương tiện</option>
             <option value="__new__">+ Tạo học phần mới...</option>
@@ -118,7 +118,7 @@
               <div class="qm-menu-sep"></div>
               <button type="button" class="qm-menu-item" id="btn-header-shortcuts"><span>Phím tắt bàn phím</span><kbd class="qm-kbd">?</kbd></button>
               <button type="button" class="qm-menu-item" id="btn-header-onboarding"><span>Hướng dẫn nhanh 4 bước</span></button>
-              <button type="button" class="qm-menu-item" id="btn-header-changelog"><span>Có gì mới (v3.4.66)</span></button>
+              <button type="button" class="qm-menu-item" id="btn-header-changelog"><span>Có gì mới (v3.4.67)</span></button>
             </div>
           </div>
         </details>
@@ -582,6 +582,7 @@
                 <button type="button" id="tpl-sample" class="qm-menu-item"><span>Tải file mẫu Excel (.xlsx)</span></button>
                 <button type="button" id="tpl-export" class="qm-menu-item"><span>Xuất Excel (đang lọc)</span></button>
                 <button type="button" id="tpl-import" class="qm-menu-item"><span>Nhập từ Excel / mẫu...</span></button>
+                <button type="button" id="kho-export-docx" class="qm-menu-item"><span>Xuất Word .docx (đang lọc, kèm ảnh)</span></button>
                 <div class="qm-menu-sep"></div>
                 <button type="button" id="kho-export-anki" class="qm-menu-item"><span>Xuất Anki TSV (đang lọc)</span></button>
                 <button type="button" id="kho-export-notion" class="qm-menu-item"><span>Xuất Notion CSV (đang lọc)</span></button>
@@ -1120,6 +1121,7 @@
   <script src="template.js"></script>
   <script src="sync.js"></script>
   <script src="xlsx.js"></script>
+  <script src="docx.js"></script>
   <script src="ui-pro.js"></script>
   <script src="ui-study.js"></script>
   <script src="runner-core.js"></script>

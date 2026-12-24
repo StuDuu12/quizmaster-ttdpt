@@ -1118,8 +1118,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.66';
-      return { ok: true, runnerApiVersion: '3.4.66', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.67';
+      return { ok: true, runnerApiVersion: '3.4.67', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 
@@ -1165,8 +1165,8 @@ async function handleRunnerMessage(message, sender) {
         readLockoutStatusesForState(saved),
         readTopicCoverageForState(saved)
       ]);
-      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.66';
-      return { ok: true, runnerApiVersion: '3.4.66', manifestVersion, state: saved, lockouts, coverage };
+      const manifestVersion = chrome.runtime?.getManifest?.()?.version || '3.4.67';
+      return { ok: true, runnerApiVersion: '3.4.67', manifestVersion, state: saved, lockouts, coverage };
     });
   }
 
@@ -1831,10 +1831,11 @@ async function recomputeDeduction(extraAttempt = null) {
     }
     if (!serverProven[k] && a && !a.deleted && a.locked && a.provenBy === 'math' && a.verify?.verdict !== 'proven_wrong' && a.value) {
       const sig = QuizVerifier.canonicalAnswer(q, a.value);
-      if (sig) priorProven[k] = { sig, value: a.value, reason: a.proofReason || 'Đã chứng minh % từ trước' };
+      if (sig) priorProven[k] = { sig, value: a.value, reason: a.proofReason || 'Đã chứng minh % từ trước', direct: !!a.proofDirect };
     }
   }
-  const deduction = QuizVerifier.solveAttempts(trimmed, { questionsByKey, serverProven, priorProven });
+  const archive = (await chrome.storage.local.get(ATTEMPT_ARCHIVE_KEY))[ATTEMPT_ARCHIVE_KEY] || [];
+  const deduction = QuizVerifier.solveAttempts(QuizVerifier.withFullScoreAttempts(trimmed, archive), { questionsByKey, serverProven, priorProven });
   const nowIso = new Date().toISOString();
   const reconciled = QuizVerifier.reconcileDraftsWithDeduction(d[QuizAI.ANSWERS_KEY] || {}, deduction, {
     questionsByKey,

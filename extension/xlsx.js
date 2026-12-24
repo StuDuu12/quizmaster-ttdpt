@@ -118,6 +118,6 @@
     return out;
   }
 
-  root.QuizXlsx = { write, read };
+  root.QuizXlsx = { write, read, zip, unzip };
   if (typeof module !== 'undefined') module.exports = root.QuizXlsx;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

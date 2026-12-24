@@ -134,7 +134,7 @@
     const exp = expected(q);
     if (exp === null || exp === undefined) return null;
     const type = typeOf(q);
-    if (type === 'match') { const pairs = Object.entries(exp).filter(([a, b]) => a && b).map(([a, b]) => ({ a, b })); return pairs.length ? { pairs } : null; }
+    if (type === 'match') { const pairs = rekeyMatchPairs(q, { pairs: Object.entries(exp).filter(([a, b]) => a && b).map(([a, b]) => ({ a, b })) }); return pairs.length ? { pairs } : null; }
     if (type === 'sequences') return { order: exp };
     if (type === 'fill') return { blanks: String(exp).split(/\s*\|\s*/) };
     return list(exp).length ? { choices: exp } : null;
@@ -446,7 +446,21 @@
     const all = absorbLegacy([...records.values()]);
     return { all, answered: all.filter(q => answerState(q) !== 'missing'), unanswered: all.filter(q => answerState(q) === 'missing').map(toRaw) };
   }
-  const api = { clean, normalize, fold, typeOf, sourceHost, keyOf, topicKeyOf, cleanTopic, answerValueOf, status, hasStructure, searchable, matches, coverage, mergeInto, bankFrom, expected, grade, extractQuiz, extractResults, toRaw, rawBankFrom, siteOf, answerState, splitBanks };
+  // Trang LMS xáo cột B mỗi lượt và chấm theo NỘI DUNG chữ, nên số cột B lưu trong Kho chỉ đúng với lần chụp đó.
+  // Đổi đáp án về số của câu q đang xem theo chữ. ref: bản câu mà các số tham chiếu, dùng khi đáp án không kèm chữ.
+  // Có chữ mà câu q không có mục đó thì để b rỗng, không đoán theo số.
+  function rekeyMatchPairs(q, value, ref = null) {
+    const cols = x => [list(x?.matchData?.colA), list(x?.matchData?.colB)];
+    const [A, B] = cols(q), [RA, RB] = cols(ref?.matchData ? ref : q);
+    const byKey = (col, k) => col.find(x => String(x.key).toLowerCase() === String(k ?? '').toLowerCase());
+    const byText = (col, t) => col.find(x => normalize(textOf(x)) === normalize(t));
+    return list(value?.pairs).map(p => {
+      const colA = p.colA || textOf(byKey(RA, p.a) || ''), colB = p.colB || textOf(byKey(RB, p.b) || '');
+      const a = colA ? byText(A, colA)?.key : p.a, b = colB ? byText(B, colB)?.key : p.b;
+      return { ...p, a: a ?? '', b: b ?? '', colA, colB };
+    });
+  }
+  const api = { clean, normalize, rekeyMatchPairs, fold, typeOf, sourceHost, keyOf, topicKeyOf, cleanTopic, answerValueOf, status, hasStructure, searchable, matches, coverage, mergeInto, bankFrom, expected, grade, extractQuiz, extractResults, toRaw, rawBankFrom, siteOf, answerState, splitBanks };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.QuizCore = api;
 })(typeof globalThis !== 'undefined' ? globalThis : window);

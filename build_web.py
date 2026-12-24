@@ -60,6 +60,7 @@ SHARED_ENGINE_JS = (
     'ai.js',
     'template.js',
     'xlsx.js',
+    'docx.js',
     'sync.js',
     'db.js',
     'qr-svg.js',
@@ -111,6 +112,8 @@ ext_cfg_obj = dict(web_cfg_obj)
 )
 vercel_cfg = {
     'cleanUrls': False,
+    # Ảnh của trường không có CORS: xuất Word cần đọc nội dung ảnh nên đi qua tên miền của trang.
+    'rewrites': [{'source': '/lms-img/:file', 'destination': 'https://learning2ne1.com/images/:file'}],
     'headers': [
         {
             'source': '/(.*)',

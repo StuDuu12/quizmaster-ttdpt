@@ -726,7 +726,7 @@ describe('E2E Mock LMS (learning2ne1.com) integration', () => {
       scorePct: parsed75.scorePct,
       correct: parsed75.correct,
       items: [
-        ...att1Items.slice(0, 3),
+        ...att1Items.filter(it => it.key !== k1), // câu nối cột không mang bằng chứng từ lượt này sang lượt khác
         { key: kExtra, value: vExtraWrong, sig: QuizVerifier.canonicalAnswer(qExtra, vExtraWrong) }
       ]
     };
@@ -734,9 +734,9 @@ describe('E2E Mock LMS (learning2ne1.com) integration', () => {
     const questionsByKey = { [k0]: qs[0], [k1]: qs[1], [k2]: qs[2], [k3]: qs[3], [kExtra]: qExtra };
     const solved = QuizVerifier.solveAttempts([att1, att2], { questionsByKey });
 
-    // All 4 from 100% attempt are provenTrue, plus qExtra has 2 options and A is provenFalse => B is provenTrue by N-1 elimination!
+    // Everything but the match question (its column B is reshuffled per attempt) is provenTrue from the 100% attempt, plus qExtra has 2 options and A is provenFalse => B is provenTrue by N-1 elimination!
     assert.ok(solved.provenTrue[k0], 'k0 should be provenTrue');
-    assert.ok(solved.provenTrue[k1], 'k1 should be provenTrue');
+    assert.equal(solved.provenTrue[k1], undefined, 'a match question is never proven from attempt scores');
     assert.ok(solved.provenTrue[k2], 'k2 should be provenTrue');
     assert.ok(solved.provenTrue[k3], 'k3 should be provenTrue');
     assert.equal(solved.provenFalse[kExtra]?.length, 1, 'Wrong option A on qExtra must be provenFalse');
@@ -1154,6 +1154,7 @@ describe('E2E Mock LMS (learning2ne1.com) integration', () => {
         path.join(extDir, 'ai.js'),
         path.join(extDir, 'template.js'),
         path.join(extDir, 'xlsx.js'),
+        path.join(extDir, 'docx.js'),
         path.join(extDir, 'sync.js'),
         path.join(extDir, 'db.js'),
         path.join(extDir, 'qr-svg.js'),
@@ -1479,6 +1480,7 @@ describe('E2E Mock LMS (learning2ne1.com) integration', () => {
         path.join(extDir, 'ai.js'),
         path.join(extDir, 'template.js'),
         path.join(extDir, 'xlsx.js'),
+        path.join(extDir, 'docx.js'),
         path.join(extDir, 'sync.js'),
         path.join(extDir, 'db.js'),
         path.join(extDir, 'qr-svg.js'),
@@ -1756,6 +1758,7 @@ describe('E2E Mock LMS (learning2ne1.com) integration', () => {
         path.join(extDir, 'ai.js'),
         path.join(extDir, 'template.js'),
         path.join(extDir, 'xlsx.js'),
+        path.join(extDir, 'docx.js'),
         path.join(extDir, 'sync.js'),
         path.join(extDir, 'db.js'),
         path.join(extDir, 'qr-svg.js'),

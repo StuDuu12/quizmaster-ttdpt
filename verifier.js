@@ -21,14 +21,14 @@
     const Q = core();
     const type = q ? (Q ? Q.typeOf(q) : q.type) : (value.pairs ? 'match' : value.order ? 'sequences' : value.blanks ? 'fill' : 'multiplechoice');
     if (type === 'match') {
-      // Trang LMS chấm câu nối cột theo SỐ ở cột B; chữ cạnh mỗi số bị xáo lại mỗi lượt (đã đối chiếu: 41/47 câu nộp cùng
-      // một bộ số qua nhiều lượt và lượt 100% có cặp chữ vô nghĩa). Vì vậy so đáp án theo cặp "chữ cái cột A => số cột B".
+      // So theo NỘI DUNG chữ: LMS xáo cột B mỗi lượt và chấm theo chữ (đối chiếu các lượt có 1 câu nối cột: chữ đúng mà số khác
+      // vẫn được điểm 11/19 lần, giữ nguyên số mà chữ sai chỉ 10/257 lần).
       const colA = q?.matchData?.colA || [];
       const colB = q?.matchData?.colB || [];
       const pairs = (value.pairs || []).map(p => {
-        const a = String(p.a ?? '').trim() || colA.find(x => norm(x.text) === norm(p.colA))?.key || '';
-        const b = String(p.b ?? '').trim() || colB.find(x => norm(x.text) === norm(p.colB))?.key || '';
-        return a && b ? `${String(a).toLowerCase()}=>${String(b).toLowerCase()}` : '';
+        const a = p.colA || colA.find(x => norm(x.key) === norm(p.a))?.text || p.a;
+        const b = p.colB || colB.find(x => norm(x.key) === norm(p.b))?.text || p.b;
+        return norm(a) && norm(b) ? `${norm(a)}=>${norm(b)}` : '';
       }).filter(Boolean).sort();
       return pairs.length ? `match:${pairs.join('|')}` : null;
     }
@@ -369,6 +369,15 @@
     return { proved, unsat: false, budgetHit, nodes };
   }
 
+  // Đổi số này khi quy tắc suy luận thay đổi: máy đang giữ kết quả theo quy tắc cũ sẽ tự tính lại một lần.
+  const DEDUCTION_RULES = 2;
+  // Thêm các lượt đạt 100% trong kho lượt cũ: chúng là bằng chứng mạnh nhất, không được mất khi trôi khỏi 500 lượt mới nhất.
+  function withFullScoreAttempts(active = [], archive = []) {
+    const seen = new Set(active.map(a => a?.id));
+    return [...active, ...(archive || []).filter(a => a?.id && !seen.has(a.id) && Number(a.total) > 0
+      && Number(a.correct) === Number(a.total) && a.items?.length >= Number(a.total) && !isLegacyPoisonedBanner80Attempt(a))];
+  }
+
   function solveAttempts(attempts = [], options = {}) {
     const questionsByKey = options.questionsByKey || {};
     const serverProven = options.serverProven || {};
@@ -386,6 +395,7 @@
     const varMeta = new Map();      // varId -> { key, sig, value, attemptIds: Set }
     const varsByQ = new Map();      // key -> Set<varId>
     const provenTrueByQ = new Map();// key -> varId
+    const fullScore = new Set();    // varId nằm trong lượt 100%, không có đáp án 100% nào khác: suy luận gián tiếp không lật được
 
     const vid = (key, sig) => `${key}||${sig}`;
     const registerVar = (key, sig, value, attemptId) => {
@@ -398,7 +408,7 @@
     };
 
     const markConflict = (id, trueReason = '', falseReason = '') => {
-      if (proofTier.get(id) === 0) return false; // Đáp án chuẩn máy chủ không bị ghi đè mâu thuẫn
+      if (proofTier.get(id) === 0 || fullScore.has(id)) return false; // Đáp án chuẩn máy chủ không bị ghi đè mâu thuẫn
       const prevTrue = truth.get(id) === true;
       const hadEntry = conflictedMap.has(id);
       const tWhy = trueReason || (prevTrue ? reasons.get(id) : '') || '';
@@ -427,7 +437,7 @@
     };
 
     const setTruth = (id, val, reason, tier = 2) => {
-      if (conflictedMap.has(id)) return false;
+      if (conflictedMap.has(id) || (val === false && fullScore.has(id))) return false;
       if (truth.has(id)) {
         if (truth.get(id) === val) return false;
         if (proofTier.get(id) === 0) return false;
@@ -498,7 +508,9 @@
         // Tính lại chữ ký theo quy tắc hiện hành (lượt cũ lưu chữ ký nối cột theo chữ, nay so theo số).
         const sig = (item.value && canonicalAnswer(questionsByKey[item.key], item.value)) || item.sig;
         if (!sig) { emptyCount++; continue; } // Câu bỏ trống chắc chắn = 0
-        const id = registerVar(item.key, sig, item.value, att.id);
+        // Câu nối cột: chữ ghi trong các lượt cũ không đáng tin (nhiều lượt 100% có cặp chữ vô nghĩa vì từng điền theo số).
+        // Mỗi lượt coi là một ẩn riêng (khóa bắt đầu bằng "~"), để kết luận sai về nó không lan sang các câu khác.
+        const id = registerVar(sig.startsWith('match:') ? `~${att.id}|${item.key}` : item.key, sig, item.value, att.id);
         if (!seenInEq.has(id)) { seenInEq.add(id); vars.push(id); }
       }
       if (!vars.length && emptyCount === 0) continue;
@@ -543,8 +555,13 @@
         for (const id of ids) markConflict(id, tier1True.get(id) || '', 'Hai đáp án khác nhau cùng xuất hiện trong lượt 100%');
       }
     }
+    for (const ids of tier1ByQ.values()) if (ids.length === 1) fullScore.add(ids[0]);
+    // Đáp án đã chốt từ lượt 100% ở máy khác cũng được giữ, trừ khi máy này có lượt 100% với đáp án khác.
+    for (const [key, info] of Object.entries(priorProven)) {
+      if (info?.direct && info.sig && !serverProven[key] && !tier1ByQ.has(key)) fullScore.add(vid(key, info.sig));
+    }
     for (const [id, whyT] of tier1True.entries()) {
-      if (tier1False.has(id)) {
+      if (tier1False.has(id) && !fullScore.has(id)) {
         markConflict(id, whyT, tier1False.get(id));
       } else {
         setTruth(id, true, whyT, 1);
@@ -934,7 +951,7 @@
     const conflicted = {};
     for (const [id, info] of conflictedMap.entries()) {
       const meta = varMeta.get(id);
-      if (!meta) continue;
+      if (!meta || meta.key.startsWith('~')) continue;
       (conflicted[meta.key] ||= []).push({
         sig: meta.sig,
         value: meta.value,
@@ -947,7 +964,7 @@
     for (const [id, val] of truth.entries()) {
       if (conflictedMap.has(id)) continue;
       const meta = varMeta.get(id);
-      if (!meta) continue;
+      if (!meta || meta.key.startsWith('~')) continue;
       const record = { sig: meta.sig, value: meta.value, reason: reasons.get(id) || '', attemptIds: [...meta.attemptIds] };
       // direct: có một lượt nộp mà MỌI câu đã điền đều đúng (10/10 hoặc k/k) và lượt đó chứa đáp án này.
       if (val === true) record.tier = proofTier.get(id);
@@ -981,7 +998,7 @@
     const suspicion = {};
     for (const [id, acc] of rateAcc.entries()) {
       const meta = varMeta.get(id);
-      if (!meta) continue;
+      if (!meta || meta.key.startsWith('~')) continue;
       const avgCorrect = acc.sum / acc.count;
       const score = Math.round((1 - avgCorrect) * 100);
       if (!suspicion[meta.key] || score > suspicion[meta.key].score) {
@@ -990,6 +1007,7 @@
     }
 
     return {
+      rules: DEDUCTION_RULES,
       provenTrue,
       provenFalse,
       conflicted,
@@ -1070,6 +1088,16 @@
     };
     const hasFalseHit = (key, sig) => (sig ? (provenFalse[key] || []).find(w => w?.sig === sig) || null : null);
     const hasConflictHit = (key, sig) => (sig ? (conflicted[key] || []).find(c => c?.sig === sig) || null : null);
+
+    // 0) Gỡ dấu "Sai từ điểm %" cũ trên câu nối cột (điểm lượt nộp không đủ để kết luận câu nối cột sai) và trên câu người dùng đã tự kiểm tra rồi chốt.
+    for (const [key, cur] of Object.entries(nextAnswers)) {
+      if (!cur || cur.deleted || !(isMatch(key) || (cur.locked && cur.userVerified)) || cur.verify?.verdict !== 'proven_wrong' || !/điểm %/.test(cur.verify.citation || '')) continue;
+      const { verify, ...rest } = cur;
+      const next = nextDraftFn(cur, { ...rest, at: nowIso });
+      nextAnswers[key] = next;
+      changedKeys.push(key);
+      auditEvents.push({ key, prev: cur, next, by: 'math', action: 'unflag', at: nowIso, rev: next.rev, note: isMatch(key) ? 'Gỡ dấu Sai: không kết luận câu nối cột từ điểm %' : 'Gỡ dấu Sai cũ: người dùng đã tự kiểm tra và chốt' });
+    }
 
     // 1) Bỏ chốt NGAY LẬP TỨC mọi đáp án trùng provenFalse, conflicted hoặc đang vừa locked vừa proven_wrong
     const allKeys = new Set([
@@ -3389,7 +3417,7 @@
       const colA = q.matchData.colA;
       const colB = q.matchData.colB;
       const seedPairs = Array.isArray(ans?.value?.pairs) && ans.value.pairs.length === colA.length
-        ? ans.value.pairs.map(p => ({ a: String(p.a), b: String(p.b) }))
+        ? (core()?.rekeyMatchPairs?.(q, ans.value) || ans.value.pairs).map(p => ({ a: String(p.a), b: String(p.b) }))
         : (Array.isArray(ans?.verify?.suggested?.pairs) && ans.verify.suggested.pairs.length === colA.length
             ? ans.verify.suggested.pairs.map(p => ({ a: String(p.a), b: String(p.b) }))
             : colA.map((a, idx) => ({ a: String(a.key ?? a), b: String(colB[idx % colB.length]?.key ?? colB[idx % colB.length]) })));
@@ -4264,6 +4292,8 @@
     extractScoreFromDocument,
     isLegacyPoisonedBanner80Attempt,
     solveAttempts,
+    withFullScoreAttempts,
+    DEDUCTION_RULES,
     findWrongProofForValue,
     reconcileDraftsWithDeduction,
     recommendProbe,

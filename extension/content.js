@@ -1085,13 +1085,13 @@
   const typeName = { multiplechoice: "Trắc nghiệm", match: "Nối cột", sequences: "Sắp xếp", fill: "Điền từ" };
   function prettyAnswer(q, v) {
     const e = escapeHud;
-    if (q.type === "match") return `<ul>${(v.pairs || []).map(p => { const a = q.matchData?.colA.find(x => x.key === p.a), b = q.matchData?.colB.find(x => x.key === p.b); return `<li><b>${e(p.a)}.</b> ${e(a?.text || "")} <span class="qm-arrow">→</span> <b>${e(p.b)}.</b> ${e(b?.text || "")}</li>`; }).join("")}</ul>`;
+    if (q.type === "match") return `<ul>${QuizCore.rekeyMatchPairs(q, v, bankItemFor(q)).map(p => `<li><b>${e(p.a)}.</b> ${e(p.colA)} <span class="qm-arrow">→</span> <b>${e(p.b || "?")}.</b> ${e(p.colB)}</li>`).join("")}</ul>`;
     if (q.type === "sequences") return `<ol>${(v.order || []).map(t => `<li>${e(t)}</li>`).join("")}</ol>`;
     if (q.type === "fill") return `<ul>${(v.blanks || []).map((t, i) => `<li><b>Ô ${i + 1}:</b> ${e(t)}</li>`).join("")}</ul>`;
     return `<ul>${(v.choices || []).map(t => `<li>✓ ${e(t)}</li>`).join("")}</ul>`;
   }
   function shortAnswer(q, v) {
-    if (q.type === "match") return (v.pairs || []).map(p => `${p.a}-${p.b}`).join(", ");
+    if (q.type === "match") return QuizCore.rekeyMatchPairs(q, v, bankItemFor(q)).map(p => `${p.a}-${p.b || "?"}`).join(", ");
     if (q.type === "sequences") return (v.order || []).map(t => (q.sequenceItems || []).indexOf(t) + 1 || "?").join(" → ");
     if (q.type === "fill") return (v.blanks || []).join(" | ");
     return (v.choices || []).map(t => (q.options || []).indexOf(t) + 1 || t).join(", ");
@@ -1305,8 +1305,7 @@
   function claudeItem(q, v) {
     const base = { ...q, answerStatus: "verified", aiDraft: true };
     if (q.type === "match") {
-      const text = (col, key) => q.matchData[col].find(x => x.key === key)?.text || "";
-      const pairs = (v.pairs || []).map(p => ({ colA: text("colA", p.a), colB: text("colB", p.b), letter: p.a, num: p.b }));
+      const pairs = QuizCore.rekeyMatchPairs(q, v, bankItemFor(q)).map(p => ({ colA: p.colA, colB: p.colB, letter: p.a, num: p.b }));
       return { ...base, matchData: { ...q.matchData, pairs }, answer: pairs.map(p => `${p.letter}-${p.num}`).join(", ") };
     }
     if (q.type === "sequences") return { ...base, correctSequence: v.order, answer: v.order.join(" → ") };

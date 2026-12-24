@@ -792,7 +792,8 @@
     });
 
     const out = {
-      value,
+      // AI chỉ trả về số cột B; lưu kèm chữ vì số sẽ khác khi LMS xáo cột.
+      value: typeOf(q) === 'match' && root.QuizCore ? { ...value, pairs: root.QuizCore.rekeyMatchPairs(q, value) } : value,
       by: s.provider,
       model: modelOf(s),
       effort: s.effort,

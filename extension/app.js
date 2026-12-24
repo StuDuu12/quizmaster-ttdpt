@@ -169,7 +169,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     let swReloaded = false;
     const reloadOnSwUpdate = ver => {
       if (swReloaded) return;
-      const tag = String(ver || 'v3.4.66');
+      const tag = String(ver || 'v3.4.67');
       try {
         if (sessionStorage.getItem('qm_sw_reloaded') === tag) return;
         sessionStorage.setItem('qm_sw_reloaded', tag);
@@ -178,7 +178,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       location.reload();
     };
     navigator.serviceWorker.addEventListener?.('controllerchange', () => {
-      if (hadController) reloadOnSwUpdate('v3.4.66');
+      if (hadController) reloadOnSwUpdate('v3.4.67');
     });
     navigator.serviceWorker.addEventListener?.('message', ev => {
       if (ev.data?.type === 'QUIZMASTER_SW_UPDATED') reloadOnSwUpdate(ev.data.version);
@@ -1373,9 +1373,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (t === 'fill' && d.value.blanks?.length) return d.value.blanks[0];
     if (t === 'sequences' && d.value.order?.length) return [...d.value.order];
     if (t === 'match' && d.value.pairs?.length) {
-      const remap = q._matchKeyRemap || {};
-      // Trang LMS chấm câu nối cột theo SỐ ở cột B (chữ cạnh số bị xáo mỗi lượt), nên giữ đúng số.
-      return Object.fromEntries(d.value.pairs.map(p => [p.a, remap[String(p.b)] || String(p.b)]));
+      return Object.fromEntries(Q.rekeyMatchPairs(q, d.value, q._matchRef).filter(p => p.b !== '').map(p => [p.a, String(p.b)]));
     }
     return null;
   }
@@ -2030,10 +2028,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (V?.formatAnswerPreview) return V.formatAnswerPreview(q, v).replace(/ -> /g, ' → ');
     return JSON.stringify(v);
   }
+  function questionImageUrls(q) { return [...new Set([...(q?.images || []), q?.imageUrl].filter(Boolean))].map(safeUrl).filter(Boolean); }
   // Ảnh minh họa của câu hỏi (dùng chung cho thẻ Kho và chi tiết Lịch sử lượt): bấm để phóng to, có nút đảo màu ở chế độ tối.
   function questionImagesHtml(q) {
-    const images = [...new Set([...(q?.images || []), q?.imageUrl].filter(Boolean))].map(safeUrl).filter(Boolean);
-    return images.map(src => `
+    return questionImageUrls(q).map(src => `
       <div class="kho-img-frame">
         <img class="bank-question-image qm-img-smart-invert" src="${escapeHtml(src)}" data-orig-src="${escapeHtml(src)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" style="cursor:zoom-in;" title="Bấm để phóng to và bật thước đo bit" alt="Hình minh họa của câu hỏi">
         <button type="button" class="kho-img-invert-btn" data-toggle-invert title="Bật hoặc tắt đảo màu ảnh trong chế độ tối">Đảo màu ảnh</button>
@@ -2108,7 +2106,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     return escapeHtml(histAnswerText(q, item));
   }
   function histItemStatus(q, item) {
-    const sig = item?.sig || (V?.canonicalAnswer && q ? V.canonicalAnswer(q, item.value) : null);
+    const sig = (V?.canonicalAnswer && q ? V.canonicalAnswer(q, item?.value) : null) || item?.sig;
     if (!item?.value || !sig) return { cls: 'is-none', label: 'Bỏ trống' };
     const k = item.key;
     if (khoDeduction?.provenTrue?.[k]?.sig === sig) return { cls: 'is-ok', label: 'Đúng (đã chứng minh)' };
@@ -2309,7 +2307,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       const q = qmap.get(it.key), st = histItemStatus(q, it), type = Q.typeOf(q || { type: it.type });
       const kho = q ? khoAnswer(q) : null;
       const subRef = histCompareRef(q, it.value, it.sig);
-      const sameAsKho = kho?.value && V?.canonicalAnswer && V.canonicalAnswer(q, kho.value) === (it.sig || V.canonicalAnswer(q, it.value));
+      const sameAsKho = kho?.value && V?.canonicalAnswer && V.canonicalAnswer(q, kho.value) === (V.canonicalAnswer(q, it.value) || it.sig);
       return `<article class="bank-card kho-card qm-hist-item" data-key="${escapeHtml(it.key)}">
         <header class="kho-card-head"><span class="kho-num kho-index-stamp">${String(i + 1).padStart(2, '0')}</span><span class="q-type-badge kho-badge">${typeLabels[type] || escapeHtml(it.type || '')}</span><span class="qm-hist-status ${st.cls}">${st.label}</span></header>
         <h3 class="bank-card-q kho-q-text">${q ? escapeHtml(q.question || '') : `<em>Câu không còn trong Kho (${escapeHtml(it.key)})</em>`}</h3>${questionImagesHtml(q)}
@@ -3291,6 +3289,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         return;
       }
     }
+    // Câu nối cột luôn lưu kèm chữ hai cột (đáp án từ AI, file mẫu chỉ có số): số sẽ khác khi LMS xáo cột B.
+    const matchQ = draft?.value?.pairs?.some(p => !p.colA || !p.colB) && inventory.all.find(q => Q.keyOf(q) === key);
+    if (matchQ) draft = { ...draft, value: { ...draft.value, pairs: Q.rekeyMatchPairs(matchQ, draft.value) } };
     // Sửa hoặc xóa đáp án thì thẻ ở lại tab đang xem (kể cả khi xóa xong thành "Chưa có đáp án"); chỉ chốt mới rời đi.
     if (rerender) { if (!draft || (!draft.deleted && !draft.locked)) stickyKeys.add(key); else stickyKeys.delete(key); }
     if (draft && draft.verify?.verdict === 'proven_wrong' && (draft.locked || draft.provenBy === 'math' || draft.proofReason)) {
@@ -3540,7 +3541,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   async function sanitizeLockedWrongDrafts(opts = {}) {
     if (!V) return false;
-    const needsFreshSolve = !!(opts.allowRecompute && khoAttempts.length > 0 && (!khoDeduction || typeof khoDeduction.conflicted !== 'object'));
+    const needsFreshSolve = !!(opts.allowRecompute && khoAttempts.length > 0 && khoDeduction?.rules !== V.DEDUCTION_RULES);
     const hasBrokenLock = hasAnyLockedWrongDraft();
     if (!needsFreshSolve && !hasBrokenLock) return false;
 
@@ -3609,10 +3610,11 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (!serverProven[k] && a && !a.deleted && a.locked && a.userVerified && a.value) { const sig = V.canonicalAnswer(q, a.value); if (sig) serverProven[k] = { sig, value: a.value }; }
       if (!serverProven[k] && a && !a.deleted && a.locked && a.provenBy === 'math' && a.verify?.verdict !== 'proven_wrong' && a.value) {
         const sig = V.canonicalAnswer(q, a.value);
-        if (sig) priorProven[k] = { sig, value: a.value, reason: a.proofReason || 'Đã chứng minh % từ trước' };
+        if (sig) priorProven[k] = { sig, value: a.value, reason: a.proofReason || 'Đã chứng minh % từ trước', direct: !!a.proofDirect };
       }
     }
-    khoDeduction = (await runComputeWorker('solveAttempts', { attempts: khoAttempts, opts: { questionsByKey, serverProven, priorProven } })) || V.solveAttempts(khoAttempts, { questionsByKey, serverProven, priorProven });
+    const attempts = V.withFullScoreAttempts(khoAttempts, khoArchive);
+    khoDeduction = (await runComputeWorker('solveAttempts', { attempts, opts: { questionsByKey, serverProven, priorProven } })) || V.solveAttempts(attempts, { questionsByKey, serverProven, priorProven });
     const nowIso = new Date().toISOString();
     const reconciled = typeof V.reconcileDraftsWithDeduction === 'function'
       ? V.reconcileDraftsWithDeduction(aiDrafts, khoDeduction, {
@@ -4098,11 +4100,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   // Cặp nối có kèm chữ (colA/colB) thì tìm lại mã cột hiện tại theo chữ, vì LMS có thể đã xáo thứ tự cột.
-  function remapPairsByText(q, pairs = []) {
-    const A = q?.matchData?.colA || [], B = q?.matchData?.colB || [];
-    const keyByText = (col, text, fallback) => (text ? col.find(x => x.text === text)?.key : null) ?? fallback;
-    return (pairs || []).map(p => ({ ...p, a: keyByText(A, p.colA, p.a), b: keyByText(B, p.colB, p.b) }));
-  }
+  function remapPairsByText(q, pairs) { return Q.rekeyMatchPairs(q, { pairs }); }
   // Điền đáp án thẳng vào chỗ trống của đề để đọc liền cả câu. Số chỗ trống không khớp số ô thì giữ nguyên đề.
   function fillStemBlanks(html, q, blanks = []) {
     const gap = /_{2,}|\.{4,}|…{2,}/g;
@@ -6427,6 +6425,99 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   // ---------- Xuất/nhập theo mẫu (template.js) ----------
+  // ---------- Xuất Word (docx.js) ----------
+  // Lượt 100% nghĩa là mọi câu trong lượt đều đúng: mạnh hơn suy luận từ điểm lẻ, vốn có thể loại oan đáp án đúng.
+  // Câu nối cột không dùng được vì lượt chỉ lưu số cột B, mà LMS xáo cột B mỗi lần.
+  function inFullScoreAttempt(q, value) {
+    if (Q.typeOf(q) === 'match' || !attemptsWithAnswer(q, value).some(c => histScore(c.a) >= 100)) return false;
+    const sig = V.canonicalAnswer(q, value);
+    return ![Q.keyOf(q), ...(q.mergedKeys || [])].some(k => (citeIndex.get(k) || []).some(({ a, it }) => {
+      const other = histScore(a) >= 100 && V.canonicalAnswer(q, it.value);
+      return other && other !== sig;
+    }));
+  }
+  // Trạng thái Đúng/Sai của đáp án đang lưu. Ngoài lượt 100% thì theo cùng quy tắc với nhãn trên thẻ Kho.
+  function docxStatus(q, d) {
+    if (!d?.value) return { status: 'none', statusLabel: 'Chưa có đáp án' };
+    if (inFullScoreAttempt(q, d.value)) return { status: 'right', statusLabel: 'Đúng (có trong lượt 100%)' };
+    const byNumber = Q.typeOf(q) === 'match'; // suy luận theo số cột B đã bị xáo: không đủ để kết luận Đúng hay Sai
+    if (!byNumber && findWrongProof(q, d.value, d)?.kind === 'proven_false') return { status: 'wrong', statusLabel: 'Sai (đã loại trừ)' };
+    if (isDisputed(q)) return { status: 'check', statusLabel: 'Cần kiểm tra' };
+    const sig = V?.canonicalAnswer?.(q, d.value);
+    if (!byNumber && (d.provenBy === 'math' || (sig && khoDeduction?.provenTrue?.[Q.keyOf(q)]?.sig === sig))) return { status: 'right', statusLabel: 'Đúng (đã chứng minh)' };
+    if (d.locked) return { status: 'right', statusLabel: 'Đúng (đã chốt)' };
+    return { status: 'draft', statusLabel: 'Đáp án tạm, chưa xác nhận' };
+  }
+  function docxQuestion(q, images) {
+    const d = khoAnswer(q), v = d?.value || {}, type = Q.typeOf(q), e = V?.explainQuestion?.(q);
+    const mine = String(userNotes[Q.keyOf(q)]?.explain || '').trim();
+    const out = {
+      type, typeLabel: typeLabels[type] || q.type, id: q.questionId, question: q.question, ...docxStatus(q, d), answered: !!d?.value,
+      images: questionImageUrls(q).map(url => ({ url, ...images.get(url) })),
+      explain: [...(e ? [`${e.cue} Công thức: ${e.formula}`, ...e.steps] : []), ...(mine ? [mine] : [])]
+    };
+    if (type === 'match') {
+      const A = q.matchData?.colA || [], B = q.matchData?.colB || [], pairs = remapPairsByText(q, v.pairs), used = new Set();
+      out.pairs = A.map((a, i) => {
+        const p = pairs.find(x => String(x.a) === String(a.key));
+        const b = d?.value ? B.find(x => String(x.key) === String(p?.b)) : B[i];
+        if (b) used.add(b);
+        return { key: a.key, a: a.text, b: b?.text || '' };
+      }).concat(B.filter(b => !used.has(b)).map(b => ({ a: '', b: b.text })));
+      if (!A.length) out.pairs = histPairRows(q, v);
+    } else if (type === 'sequences') {
+      const items = q.sequenceItems?.length ? q.sequenceItems : q.steps || [];
+      out.answered = !!v.order?.length;
+      out.steps = out.answered ? v.order : items;
+    } else if (type === 'fill') {
+      out.blanks = Array.from({ length: q.blankCount || v.blanks?.length || 1 }, (_, i) => String(v.blanks?.[i] || ''));
+    } else {
+      out.options = (q.options?.length ? q.options : v.choices || []).map(text => ({ text, chosen: !!v.choices?.includes(text) }));
+    }
+    return out;
+  }
+  // Máy chủ trường không cho trang web khác đọc ảnh, nên bản web đi qua đường dẫn /lms-img/ (khai báo trong vercel.json); extension đọc thẳng.
+  async function docxImage(url) {
+    const lms = !extStore && url.match(/^https:\/\/learning2ne1\.com\/images\/([\w.-]+)$/);
+    const res = await fetch(lms ? `lms-img/${lms[1]}` : url, { signal: AbortSignal.timeout(20000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const blob = await res.blob(), bmp = await createImageBitmap(blob), w = bmp.width, h = bmp.height;
+    let data = new Uint8Array(await blob.arrayBuffer());
+    let ext = data[0] === 0x89 && data[1] === 0x50 ? 'png' : data[0] === 0xFF && data[1] === 0xD8 ? 'jpeg' : data[0] === 0x47 && data[1] === 0x49 ? 'gif' : '';
+    if (!ext) { // webp, avif, bmp: Word bản cũ không mở được nên đổi sang png
+      const c = Object.assign(document.createElement('canvas'), { width: w, height: h });
+      c.getContext('2d').drawImage(bmp, 0, 0);
+      data = new Uint8Array(await (await new Promise(r => c.toBlob(r, 'image/png'))).arrayBuffer()); ext = 'png';
+    }
+    return { data, ext, w, h };
+  }
+  async function exportDocx() {
+    const items = getFilteredBank();
+    if (!items.length) return templateNote('Không có câu nào trong bộ lọc để xuất Word.');
+    const urls = [...new Set(items.flatMap(questionImageUrls))], images = new Map(), queue = [...urls];
+    await Promise.all(Array.from({ length: 6 }, async () => {
+      for (let url; (url = queue.shift());) {
+        try { images.set(url, await docxImage(url)); } catch { images.set(url, {}); }
+        templateNote(`Đang tải ảnh cho file Word: ${images.size}/${urls.length}...`);
+      }
+    }));
+    const bit = q => Number(Q.topicKeyOf(q).split(':')[1]) || Infinity;
+    // Câu không rõ chủ đề (bản nhập tay cũ) xếp theo câu cùng mã đã có chủ đề.
+    const twin = new Map(activeBank().filter(q => q.questionId && Q.topicKeyOf(q)).map(q => [String(q.questionId), q]));
+    const topics = new Map();
+    for (const item of items) {
+      const q = Q.topicKeyOf(item) ? item : twin.get(String(item.questionId)) || item;
+      const name = topicName(q), t = topics.get(name) || { name, bit: Infinity, questions: [] };
+      t.bit = Math.min(t.bit, bit(q));
+      t.questions.push(docxQuestion(item, images));
+      topics.set(name, t);
+    }
+    const sorted = [...topics.values()].sort((a, b) => a.bit - b.bit || 0);
+    const bytes = QuizDocx.build({ title: 'Ngân hàng câu hỏi ôn tập', subtitle: `${items.length} câu, ${sorted.length} chủ đề. Xuất ngày ${new Date().toLocaleDateString('vi-VN')} từ QuizMaster.`, topics: sorted });
+    downloadTextFile(bytes, `quizmaster_cau_hoi_${todayKey()}.docx`, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    const missing = urls.filter(u => !images.get(u).data).length;
+    templateNote(`Đã xuất ${items.length} câu ra Word, chia ${sorted.length} chủ đề${urls.length ? `, kèm ${urls.length - missing} ảnh` : ''}${missing ? `. Không tải được ${missing} ảnh, trong file có ghi đường dẫn` : ''}.`);
+  }
   function downloadXlsx(sheets, name) {
     const url = URL.createObjectURL(new Blob([QuizXlsx.write(sheets)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
     const a = document.createElement('a'); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url);
@@ -6436,7 +6527,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (rawView()) return khoAnswer(q)?.value || null;
     if (Q.answerState(q) !== 'verified') return null;
     const exp = Q.expected(q), type = Q.typeOf(q);
-    if (type === 'match') return { pairs: Object.entries(exp).map(([a, b]) => ({ a, b })) };
+    if (type === 'match') return Q.answerValueOf(q);
     if (type === 'sequences') return { order: exp };
     if (type === 'fill') return { blanks: String(exp).split(/\s*\|\s*/) };
     return { choices: exp };
@@ -7319,7 +7410,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       { category: 'Công cụ', title: 'Xem Thống kê độ phủ, 417-Tile & Kế hoạch thi', subtitle: 'Độ phủ chủ đề, đồng thuận AI, bản đồ 417 câu', run: () => openAnalyticsDashboard() },
       { category: 'Công cụ', title: 'Kiểm tra sức khỏe & Sao lưu 5 mốc (SHA-256)', subtitle: 'Supabase, Telemetry, bộ nhớ ảnh, khôi phục nhanh', run: () => openHealthBackupModal() },
       { category: 'Công cụ', title: 'Mở Hướng dẫn nhanh 4 bước (Onboarding)', run: () => UI?.openOnboardingModal?.() },
-      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.66', run: () => UI?.openChangelogModal?.('3.4.66') },
+      { category: 'Công cụ', title: 'Xem Có gì mới trong QuizMaster v3.4.67', run: () => UI?.openChangelogModal?.('3.4.67') },
       { category: 'Công cụ', title: 'Thu gọn / mở rộng thanh bộ lọc bên trái', shortcut: '[', run: () => UI?.display?.toggleSidebar?.() },
       { category: 'Công cụ', title: 'Đổi giao diện Sáng / Tối / Giấy ấm', subtitle: `Hiện tại: ${UI?.theme?.label?.() || 'Sáng'}`, run: () => UI?.theme?.cycle?.() },
       { category: 'Công cụ', title: 'Đổi mật độ thẻ: Thoáng / Gọn', subtitle: `Hiện tại: ${UI?.display?.get?.().density === 'compact' ? 'Gọn' : 'Thoáng'}`, run: () => UI?.display?.setDensity?.(UI.display.get().density === 'compact' ? 'comfortable' : 'compact') },
@@ -7578,15 +7669,15 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById('btn-header-projector')?.addEventListener('click', () => { closeTools(); openProjectorForKho(); });
     document.getElementById('btn-header-shortcuts')?.addEventListener('click', () => { closeTools(); UI.openShortcutsModal(); });
     document.getElementById('btn-header-onboarding')?.addEventListener('click', () => { closeTools(); UI.openOnboardingModal?.(); });
-    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.66'); });
+    document.getElementById('btn-header-changelog')?.addEventListener('click', () => { closeTools(); UI.openChangelogModal?.('3.4.67'); });
     // Huy hiệu phiên bản: extension đọc từ manifest (bản đang thật sự chạy), web dùng bản dựng.
     const verBtn = document.getElementById('app-version');
     if (verBtn) {
-      let ver = '3.4.66';
+      let ver = '3.4.67';
       try { if (extStore) ver = chrome.runtime.getManifest().version || ver; } catch {}
       verBtn.textContent = `v${ver}`;
       verBtn.title = `QuizMaster ${ver} (${extStore ? 'Extension' : 'Web'}). Bấm để xem Có gì mới.`;
-      verBtn.addEventListener('click', () => UI.openChangelogModal?.('3.4.66'));
+      verBtn.addEventListener('click', () => UI.openChangelogModal?.('3.4.67'));
     }
     document.getElementById('kho-focus-triage')?.addEventListener('click', () => openFocusTriage(0));
     document.getElementById('kho-add-question')?.addEventListener('click', () => openManualQuestionModal(null));
@@ -7626,6 +7717,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     const ioMenu = document.getElementById('kho-io-menu');
     const closeIo = () => { if (ioMenu) ioMenu.open = false; };
+    document.getElementById('kho-export-docx')?.addEventListener('click', () => { closeIo(); exportDocx().catch(err => templateNote(`Lỗi xuất Word: ${err.message}`)); });
     document.getElementById('kho-export-anki')?.addEventListener('click', () => {
       closeIo();
       const items = getFilteredBank();
@@ -8047,14 +8139,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     window.addEventListener('hashchange', () => { handleHashDeepLink().catch(() => {}); });
     handleHashDeepLink().catch(() => {});
 
-    // 5. One-time What's New (v3.4.66) check
+    // 5. One-time What's New (v3.4.67) check
     try {
       const seen = localStorage.getItem('qm_changelog_seen');
-      if (seen && seen !== '3.4.66' && UI?.openChangelogModal) {
+      if (seen && seen !== '3.4.67' && UI?.openChangelogModal) {
         // Show only for upgrading users who already used an earlier version
-        UI.openChangelogModal('3.4.66');
+        UI.openChangelogModal('3.4.67');
       } else if (!seen) {
-        localStorage.setItem('qm_changelog_seen', '3.4.66');
+        localStorage.setItem('qm_changelog_seen', '3.4.67');
       }
     } catch {}
     initMotionLayer();
@@ -8119,7 +8211,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             ok: false,
             staleSw: isStale,
             error: isStale
-              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.66). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
+              ? 'Service Worker của Extension chưa được nạp lại bản mới (v3.4.67). Hãy bấm "Nạp lại Extension ngay" hoặc bấm nút Reload trên chrome://extensions.'
               : msg
           };
         });
@@ -8436,7 +8528,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       } else if (connected) {
         connPill.className = 'qm-runner-conn-pill is-connected';
         connPill.textContent = extStore
-          ? (runnerSwVerified ? 'Extension v3.4.66 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
+          ? (runnerSwVerified ? 'Extension v3.4.67 · Tự động đầy đủ' : 'Extension trực tiếp · Đang kiểm tra...')
           : `Vercel ↔ Extension${runnerBridgeVersion ? ' v' + runnerBridgeVersion : ''} · Tự động đầy đủ`;
       } else {
         connPill.className = 'qm-runner-conn-pill is-connected';

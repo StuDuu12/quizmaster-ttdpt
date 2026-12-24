@@ -1,7 +1,7 @@
 /* QuizMaster Service Worker - Network-First core shell + offline fallback */
 'use strict';
 
-const CACHE_VERSION = 'v3.4.66';
+const CACHE_VERSION = 'v3.4.67';
 const CACHE_NAME = `quizmaster-${CACHE_VERSION}`;
 
 const APP_SHELL_URLS = [
@@ -14,6 +14,7 @@ const APP_SHELL_URLS = [
   './ai.js',
   './template.js',
   './xlsx.js',
+  './docx.js',
   './sync.js',
   './db.js',
   './qr-svg.js',

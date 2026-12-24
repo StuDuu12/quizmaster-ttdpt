@@ -14,6 +14,7 @@ SHARED_ENGINE_JS = (
     'ai.js',
     'template.js',
     'xlsx.js',
+    'docx.js',
     'sync.js',
     'db.js',
     'qr-svg.js',
