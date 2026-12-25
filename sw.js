@@ -1,7 +1,7 @@
 /* QuizMaster Service Worker - Network-First core shell + offline fallback */
 'use strict';
 
-const CACHE_VERSION = 'v3.4.67';
+const CACHE_VERSION = 'v3.4.68';
 const CACHE_NAME = `quizmaster-${CACHE_VERSION}`;
 
 const APP_SHELL_URLS = [
@@ -48,7 +48,8 @@ function isDynamicDataRequest(url) {
 
 function isNetworkFirstCore(url, req) {
   if (req.mode === 'navigate') return true;
-  return /\/(?:index\.html|config\.js|app\.js|style\.css|sync\.js|quiz-core\.js|ui-pro\.js|ui-study\.js|runner-core\.js|pwa-manifest\.json)$/i.test(url.pathname);
+  // Mọi file .js của app phải cùng một phiên bản: sót file nào là app.js mới chạy với file đó bản cũ. Chỉ giáo trình (nặng) được dùng bản đệm.
+  return /\/(?:index\.html|style\.css|pwa-manifest\.json|(?!syllabus_data\.js$)[\w-]+\.js)$/i.test(url.pathname);
 }
 
 self.addEventListener('install', event => {
